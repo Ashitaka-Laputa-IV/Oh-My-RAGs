@@ -1,1 +1,1 @@
-"""Corpus acquisition, cleaning, classification, and chunking."""
+"""语料获取、清洗、分类与切块。"""

@@ -1,1 +1,1 @@
-"""Core library for the Oh-My-RAGs project."""
+"""Oh-My-RAGs 项目核心库。"""

@@ -1,4 +1,4 @@
-"""Text normalization, cleanup, and filtering for Chinese Wikipedia articles."""
+"""中文维基条目文本的归一化、清洗与过滤。"""
 
 from __future__ import annotations
 
@@ -21,6 +21,11 @@ REFERENCE_HEADS = ("\n参考文献", "\n参考资料", "\n参考与注释", "\n�
 
 
 def normalize_text(text: str) -> str:
+    """对原始维基文本做基础清洗。
+
+    统一换行、去掉控制字符和引用标记、合并连续空格、逐行去首尾空白，
+    并把连续空行压到最多一行。
+    """
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = CTRL.sub("", text)
     text = BRACKET_REF.sub("", text)
@@ -30,7 +35,10 @@ def normalize_text(text: str) -> str:
 
 
 def resolve_conversion_markup(text: str) -> str:
+    """解析 MediaWiki `-{...}-` 繁简转换标记，优先取简体中文。"""
+
     def pick(match: re.Match) -> str:
+        """从一个 `-{zh-cn:...;zh-tw:...}-` 块中选出最合适的文本形式。"""
         options: dict[str, str] = {}
         for part in match.group(1).split(";"):
             key, sep, value = part.partition(":")
@@ -44,11 +52,13 @@ def resolve_conversion_markup(text: str) -> str:
 
 
 def cut_reference_sections(text: str) -> str:
+    """当参考文献/外部链接等段落出现在正文后半段（>40% 位置）时，截掉其后内容。"""
     best = min((text.find(h) for h in REFERENCE_HEADS if h in text), default=-1)
     return text[:best].rstrip() if best > len(text) * 0.4 else text
 
 
 def strip_category_tail(text: str) -> str:
+    """删掉结尾没有完整句子的模板段落（分类链接、小作品标记等）。"""
     parts = text.split("\n\n")
     while len(parts) > 1:
         tail = parts[-1].strip()
@@ -60,6 +70,7 @@ def strip_category_tail(text: str) -> str:
 
 
 def strip_trailing_short_lines(text: str, min_lines: int = 2, max_len: int = 30) -> str:
+    """末尾连续出现至少 `min_lines` 行短且无句末标点的行时，整段删掉。"""
     lines = text.split("\n")
     cut = len(lines)
     while cut > 0:
@@ -71,6 +82,11 @@ def strip_trailing_short_lines(text: str, min_lines: int = 2, max_len: int = 30)
 
 
 def clean_text(text: str) -> str:
+    """`zhconv` 转简体后的正文清洗主链。
+
+    顺序有讲究：先处理转换标记和参考文献，再删空括号、合并重复句号，
+    最后再压一次空行。
+    """
     text = resolve_conversion_markup(text)
     text = cut_reference_sections(text)
     text = strip_category_tail(text)
@@ -81,14 +97,20 @@ def clean_text(text: str) -> str:
 
 
 def normalize_title(title: str) -> str:
+    """标题转小写、只保留字母数字；用于去重和稳定哈希。"""
     return "".join(ch for ch in title.strip().lower() if ch.isalnum())
 
 
 def cjk_ratio(text: str) -> float:
+    """中文字符占全文的比例（空文本返回 0.0）。"""
     return len(CJK.findall(text)) / len(text) if text else 0.0
 
 
 def reject_reason(title: str, text: str, min_chars: int, max_chars: int) -> str | None:
+    """返回原文触发的第一个过滤原因；通过全部过滤则返回 None。
+
+    原因标签会作为计数项写入语料 manifest。
+    """
     if not title or not text:
         return "empty"
     if len(text) < min_chars:

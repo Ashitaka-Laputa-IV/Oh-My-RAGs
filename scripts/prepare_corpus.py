@@ -1,15 +1,14 @@
-"""Build the experiment corpus from Chinese Wikipedia snapshots.
+"""从中文维基快照构建实验语料。
 
-    uv run python -m scripts.prepare_corpus --size 1000                  # LLM classifier
-    uv run python -m scripts.prepare_corpus --size 1000 --classifier rule # offline fallback
+    uv run python -m scripts.prepare_corpus --size 1000                  # LLM 分类
+    uv run python -m scripts.prepare_corpus --size 1000 --classifier rule # 离线规则兜底
     uv run python -m scripts.prepare_corpus --size 1000 --dry-run
 
-Pipeline: read parquet/JSON -> normalize -> filter -> simplify Chinese ->
-classify into five themes -> nested sampling -> data/corpus.jsonl + manifest.
+流程：读 parquet/JSON -> 归一化 -> 过滤 -> 转简体 -> 五主题分类 ->
+嵌套抽样 -> data/corpus.jsonl + manifest。
 
-Sampling is deterministic: rank = blake2b(seed:title), themes interleaved, so
---size 100 is always a prefix of --size 2000. doc_id derives from the title, so
-annotations survive resampling.
+抽样是确定性的：rank = blake2b(seed:title)，主题交错排列，所以
+--size 100 永远是 --size 2000 的前缀；doc_id 由标题派生，重新抽样后标注仍有效。
 """
 
 from __future__ import annotations
@@ -46,6 +45,10 @@ from ohmyrags.corpus.themes import THEMES, build_llm, classify_rule, load_api_ke
 
 
 def iter_rows(path: Path):
+    """从 parquet 分片或 JSON 流逐条产出 (title, text, url)。
+
+    parquet 按 2,000 行一批读取，避免一次性加载整个分片。
+    """
     if path.suffix == ".parquet":
         import pyarrow.parquet as pq
 
@@ -64,6 +67,7 @@ def iter_rows(path: Path):
 
 
 def pick_source(explicit: Path | None) -> Path:
+    """优先用 `--source`，否则取 data/raw/ 下第一个大于 1MB 的 parquet/JSON。"""
     if explicit:
         return explicit
     for pattern in ("*.parquet", "*.json"):
@@ -74,10 +78,12 @@ def pick_source(explicit: Path | None) -> Path:
 
 
 def digest(*parts: str, size: int = 8) -> str:
+    """把各段用冒号拼接后算稳定的 blake2b 十六进制摘要，用于 doc_id 和排序。"""
     return hashlib.blake2b(":".join(parts).encode("utf-8"), digest_size=size).hexdigest()
 
 
 def main() -> int:
+    """执行完整语料流水线：扫描 -> 过滤 -> 分类 -> 抽样 -> 写出文件。"""
     ap = argparse.ArgumentParser()
     ap.add_argument("--size", type=int, default=SAMPLE_SIZE)
     ap.add_argument("--seed", default=SEED)
@@ -123,6 +129,7 @@ def main() -> int:
     rejects: Counter = Counter()
     scanned = 0
 
+    # 第一遍：先用便宜的规则过滤原文，直到攒够候选文档。
     for raw_title, raw_text, url in iter_rows(source):
         scanned += 1
         title = normalize_text(raw_title).replace("\n", " ")
@@ -131,6 +138,7 @@ def main() -> int:
         if reason:
             rejects[reason] += 1
             continue
+        # 先转简体再做清洗，保证正则只面对一种字形。
         title = EMPTY_PARENS.sub("", zhconv.convert(title, "zh-cn")).strip()
         text = clean_text(zhconv.convert(text, "zh-cn"))
         if len(text) < args.min_chars:
@@ -152,6 +160,8 @@ def main() -> int:
     if args.classifier == "llm":
         print(f"classifying {len(candidates)} candidates...", file=sys.stderr)
 
+    # 第二遍：分类候选，每个主题最多留 pool_size 篇，再按 seed 派生的哈希
+    # 在主题内排序，最后交错主题实现嵌套抽样。
     picked: dict[str, list[dict]] = defaultdict(list)
     themes = (classify_many(candidates) if classify_many
               else [classify(c["title"], c["text"]) for c in candidates])
@@ -175,6 +185,7 @@ def main() -> int:
 
     for theme in picked:
         picked[theme].sort(key=lambda row: row["rank"])
+    # 每轮每个主题取一篇交错排列，任意前缀都保持主题均衡。
     ordered: list[dict] = []
     for i in range(pool_size):
         for theme in THEMES:
@@ -205,6 +216,7 @@ def main() -> int:
         print("dry run: nothing written")
         return 0
 
+    # 同时写出语料行和统计 manifest。
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("w", encoding="utf-8", newline="\n") as f:
         for doc in docs:

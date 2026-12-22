@@ -1,4 +1,4 @@
-"""Chunking core: a thin wrapper around chonkie's SentenceChunker."""
+"""切块核心：对 chonkie `SentenceChunker` 的薄封装。"""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from chonkie import SentenceChunker
 
 
 class DocumentChunker:
-    """Wraps SentenceChunker and turns documents into chunk records."""
+    """封装 SentenceChunker，把文档转成带稳定 id 和偏移量的 chunk 记录。"""
 
     def __init__(
         self,
@@ -18,6 +18,10 @@ class DocumentChunker:
         delim: list[str],
         include_delim: str | None = "prev",
     ) -> None:
+        """保存切块参数并构建按 token 计数的 SentenceChunker。
+
+        `encoding` 指定 tiktoken 编码，使 token 预算与目标模型家族一致。
+        """
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap
         self.encoding = encoding
@@ -31,7 +35,7 @@ class DocumentChunker:
         )
 
     def chunk_document(self, doc: dict) -> list[dict]:
-        """Split one corpus document into chunk records with stable ids."""
+        """把单篇文档切成 chunk 记录，chunk_id 格式为 `doc_id:seq`。"""
         text = doc["text"]
         if not text:
             return []

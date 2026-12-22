@@ -1,1 +1,1 @@
-"""Corpus pipeline scripts."""
+"""语料流水线一次性脚本。"""

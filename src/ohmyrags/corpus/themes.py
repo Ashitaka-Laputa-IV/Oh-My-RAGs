@@ -1,4 +1,4 @@
-"""Five-theme classification: rule-based fallback and optional LLM classifier."""
+"""五主题分类：规则分类兜底 + 可选 LLM 分类器。"""
 
 from __future__ import annotations
 
@@ -47,6 +47,10 @@ Reply with JSON only: {{"theme": "person|geo|tech|hist|art|other"}}
 
 
 def classify_rule(title: str, text: str) -> str | None:
+    """离线主题分类：依次看标题关键词、人物标记、正文关键词。
+
+    返回 THEMES 之一；信号不足时返回 None。
+    """
     head = text[:200]
     scores = {t: sum(1 for k in kws if k in title) for t, kws in THEME_KEYWORDS.items()}
     best = max(scores, key=lambda t: (scores[t], -THEMES.index(t)))
@@ -62,10 +66,9 @@ def classify_rule(title: str, text: str) -> str | None:
 
 
 def build_llm(model: str, base_url: str, api_key: str, workers: int):
-    """Return (classify_one, classify_many, usage) built on LangChain.
+    """基于 LangChain 返回 (classify_one, classify_many, usage)。
 
-    usage accumulates real token counts reported by the provider, so the corpus
-    manifest can report cost instead of guessing.
+    usage 累加服务商返回的真实 token 数，方便 manifest 直接报成本而不是估算。
     """
     import uuid
 
@@ -88,6 +91,7 @@ def build_llm(model: str, base_url: str, api_key: str, workers: int):
     usage = {"calls": 0, "failed": 0, "prompt_tokens": 0, "completion_tokens": 0}
 
     def parse(message) -> str | None:
+        """从单条 LLM 回复里解析合法主题，并累计 token 用量。"""
         usage["calls"] += 1
         meta = getattr(message, "usage_metadata", None) or {}
         usage["prompt_tokens"] += int(meta.get("input_tokens", 0))
@@ -107,6 +111,7 @@ def build_llm(model: str, base_url: str, api_key: str, workers: int):
         return theme if theme in THEME_KEYWORDS else None
 
     def classify(title: str, text: str) -> str | None:
+        """同步分类单篇；API 异常记为一次失败调用并返回 None。"""
         try:
             message = chain.invoke({"title": title, "body": text[:220]})
         except Exception:  # noqa: BLE001
@@ -115,6 +120,7 @@ def build_llm(model: str, base_url: str, api_key: str, workers: int):
         return parse(message)
 
     def classify_many(rows: list[dict]) -> list[str | None]:
+        """并发批量分类，返回结果顺序与 `rows` 一致。"""
         inputs = [{"title": r["title"], "body": r["text"][:220]} for r in rows]
         messages = chain.batch(inputs, config={"max_concurrency": workers},
                                return_exceptions=True)
@@ -131,6 +137,7 @@ def build_llm(model: str, base_url: str, api_key: str, workers: int):
 
 
 def load_api_key() -> str:
+    """先读环境变量里可用的 LLM API key，没有再读 `.env` 文件。"""
     names = ("OPENCODE_GO_API_KEY", "OPENCODE_API_KEY", "SILICONFLOW_API_KEY")
     for name in names:
         if os.environ.get(name):

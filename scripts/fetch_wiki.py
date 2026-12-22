@@ -1,4 +1,4 @@
-"""Download the Chinese Wikipedia parquet shard into data/raw/.
+"""把中文维基 parquet 分片下载到 data/raw/。
 
     uv run python -m scripts.fetch_wiki
 """
@@ -18,6 +18,7 @@ URL = (
 
 
 def main() -> int:
+    """流式下载分片到 `--out`；目标已存在时直接跳过。"""
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default=URL)
     ap.add_argument("--out", type=Path, default=RAW_PATH)
@@ -29,6 +30,7 @@ def main() -> int:
         return 0
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
+    # 先写 .part 临时文件，避免中断后留下半截 parquet 被下次误判为完整文件。
     tmp = args.out.with_suffix(args.out.suffix + ".part")
     request = urllib.request.Request(args.url, headers={"User-Agent": "oh-my-rags/0.1"})
     with urllib.request.urlopen(request) as response, tmp.open("wb") as handle:

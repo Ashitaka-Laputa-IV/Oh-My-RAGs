@@ -1,8 +1,8 @@
-"""Build data/chunks.jsonl from data/corpus.jsonl.
+"""从 data/corpus.jsonl 构建 data/chunks.jsonl。
 
     uv run python -m scripts.build_chunks
 
-Self-checks run before anything is written; any failure aborts with exit code 1.
+写出前先跑完整性自检；任一项失败都以退出码 1 中止。
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from ohmyrags.corpus.chunking import DocumentChunker
 
 
 def sha256_of(path: Path) -> str:
+    """按 1 MB 分块读取文件，返回 SHA-256 十六进制摘要。"""
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for block in iter(lambda: handle.read(1 << 20), b""):
@@ -31,11 +32,13 @@ def sha256_of(path: Path) -> str:
 
 
 def read_jsonl(path: Path) -> list[dict]:
+    """读取 UTF-8 JSONL（兼容 BOM），跳过空行。"""
     with path.open("r", encoding="utf-8-sig") as handle:
         return [json.loads(line) for line in handle if line.strip()]
 
 
 def chunk_corpus(docs: list[dict], chunker: DocumentChunker) -> list[dict]:
+    """按语料顺序切分每篇文档，并拼接所有 chunk 记录。"""
     rows: list[dict] = []
     for doc in docs:
         rows.extend(chunker.chunk_document(doc))
@@ -43,12 +46,12 @@ def chunk_corpus(docs: list[dict], chunker: DocumentChunker) -> list[dict]:
 
 
 def find_problems(rows: list[dict], docs: list[dict]) -> dict[str, list[str]]:
-    """Return {problem: examples}; empty dict means the output is trustworthy."""
+    """返回 {问题类型: 样例 id}；空字典表示输出可信。"""
     by_doc: dict[str, list[dict]] = defaultdict(list)
     for row in rows:
         by_doc[row["doc_id"]].append(row)
-    text_by_doc = {doc["doc_id"]: doc["text"] for doc in docs}
 
+    # 逐篇检查不变量：完整覆盖、seq 连续、偏移精确、不超大小上限、无异常间隙或乱序。
     problems: dict[str, list[str]] = defaultdict(list)
     for doc in docs:
         chunks = sorted(by_doc.get(doc["doc_id"], []), key=lambda r: r["seq"])
@@ -80,6 +83,7 @@ def find_problems(rows: list[dict], docs: list[dict]) -> dict[str, list[str]]:
 
 
 def overlap_stats(rows: list[dict], docs: list[dict], encoding: str) -> tuple[int, int, int]:
+    """统计相邻 chunk 重叠：(有重叠的对数, 总对数, 重叠 token 中位数)。"""
     import tiktoken
 
     encoder = tiktoken.get_encoding(encoding)
@@ -103,6 +107,10 @@ def overlap_stats(rows: list[dict], docs: list[dict], encoding: str) -> tuple[in
 
 
 def main() -> int:
+    """切块、校验不变量，再写出 chunks 与 manifest。
+
+    任何自检失败都不写文件，避免留下半截或不一致的 chunks.jsonl。
+    """
     ap = argparse.ArgumentParser()
     ap.add_argument("--corpus", type=Path, default=config.CORPUS_PATH)
     ap.add_argument("--out", type=Path, default=config.CHUNKS_PATH)
@@ -128,6 +136,7 @@ def main() -> int:
         include_delim=config.INCLUDE_DELIM,
     )
     rows = chunk_corpus(docs, chunker)
+    # 闸门：只要 chunk 不变量被破坏，就在写文件前中止。
     problems = find_problems(rows, docs)
     if problems:
         for name, examples in problems.items():
@@ -141,6 +150,7 @@ def main() -> int:
     elapsed = time.perf_counter() - started
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
+    # 写出 chunk 行，再写记录输入、参数和统计信息的 manifest。
     with args.out.open("w", encoding="utf-8", newline="\n") as handle:
         for row in rows:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
