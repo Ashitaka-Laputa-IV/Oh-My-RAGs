@@ -18,8 +18,8 @@ from collections import Counter, defaultdict
 from importlib.metadata import version
 from pathlib import Path
 
-from . import params
-from .chunking import DocumentChunker
+from ohmyrags import config
+from ohmyrags.corpus.chunking import DocumentChunker
 
 
 def sha256_of(path: Path) -> str:
@@ -64,7 +64,7 @@ def find_problems(rows: list[dict], docs: list[dict]) -> dict[str, list[str]]:
                 problems["non-contiguous seq"].append(chunk["chunk_id"])
             if doc["text"][chunk["start"]:chunk["end"]] != chunk["text"]:
                 problems["offset mismatches"].append(chunk["chunk_id"])
-            if chunk["tokens"] > params.CHUNK_SIZE:
+            if chunk["tokens"] > config.CHUNK_SIZE:
                 problems["oversize chunks"].append(chunk["chunk_id"])
         for previous, following in zip(chunks, chunks[1:]):
             if following["start"] > previous["end"] or following["start"] < previous["start"]:
@@ -104,9 +104,9 @@ def overlap_stats(rows: list[dict], docs: list[dict], encoding: str) -> tuple[in
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--corpus", type=Path, default=params.CORPUS_PATH)
-    ap.add_argument("--out", type=Path, default=params.CHUNKS_PATH)
-    ap.add_argument("--manifest", type=Path, default=params.CHUNKS_MANIFEST_PATH)
+    ap.add_argument("--corpus", type=Path, default=config.CORPUS_PATH)
+    ap.add_argument("--out", type=Path, default=config.CHUNKS_PATH)
+    ap.add_argument("--manifest", type=Path, default=config.CHUNKS_MANIFEST_PATH)
     args = ap.parse_args()
 
     if not args.corpus.exists():
@@ -121,11 +121,11 @@ def main() -> int:
         return 1
 
     chunker = DocumentChunker(
-        chunk_size=params.CHUNK_SIZE,
-        chunk_overlap=params.CHUNK_OVERLAP,
-        encoding=params.ENCODING,
-        delim=params.DELIM,
-        include_delim=params.INCLUDE_DELIM,
+        chunk_size=config.CHUNK_SIZE,
+        chunk_overlap=config.CHUNK_OVERLAP,
+        encoding=config.ENCODING,
+        delim=config.DELIM,
+        include_delim=config.INCLUDE_DELIM,
     )
     rows = chunk_corpus(docs, chunker)
     problems = find_problems(rows, docs)
@@ -135,7 +135,7 @@ def main() -> int:
         print("aborted: nothing written", file=sys.stderr)
         return 1
 
-    with_overlap, pairs, median_tokens = overlap_stats(rows, docs, params.ENCODING)
+    with_overlap, pairs, median_tokens = overlap_stats(rows, docs, config.ENCODING)
     tokens = sorted(row["tokens"] for row in rows)
     per_doc = sorted(Counter(row["doc_id"] for row in rows).values())
     elapsed = time.perf_counter() - started
@@ -148,11 +148,11 @@ def main() -> int:
     manifest = {
         "corpus": str(args.corpus.resolve()),
         "corpus_sha256": sha256_of(args.corpus),
-        "chunk_size": params.CHUNK_SIZE,
-        "chunk_overlap": params.CHUNK_OVERLAP,
-        "encoding": params.ENCODING,
-        "delim": params.DELIM,
-        "include_delim": params.INCLUDE_DELIM,
+        "chunk_size": config.CHUNK_SIZE,
+        "chunk_overlap": config.CHUNK_OVERLAP,
+        "encoding": config.ENCODING,
+        "delim": config.DELIM,
+        "include_delim": config.INCLUDE_DELIM,
         "docs": len(docs),
         "chunks": len(rows),
         "chunks_per_doc": {"min": per_doc[0], "median": statistics.median(per_doc), "max": per_doc[-1]},

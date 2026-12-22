@@ -34,19 +34,19 @@ uv run python -m scripts.build_chunks
 
 `data/` 不入库（约 120 MB parquet + 衍生语料，CC-BY-SA-4.0）。
 
-## 本次运行记录（2026-12-22）
+## 目录
 
-写入文件：`data/manifest.json`、`data/manifest-chunks.json`；原始分片 `zhwiki-00002.parquet` 126,796,358 bytes。
-
-| 项 | 值 |
-|---|---:|
-| 分类模型 | `deepseek-v4.1-flash`（`--classifier llm --workers 24`） |
-| 扫描行数 / 候选数 | 77,197 / 3,600 |
-| LLM 调用 / 失败 | 3,600 / 78 |
-| prompt tokens / completion tokens | 1,075,080 / 304,693 |
-| 估算成本 | $0.3441 |
-| 分类阶段耗时 | 657.1 s |
-| 长句切分 | 7 处（耗时未单独计时） |
-| 切 chunk 耗时 | 1.64 s |
-| 产出 | 1,000 篇 / 4,736 chunks / 2,072,091 tokens |
-| 下载耗时 | 未计时 |
+```text
+src/ohmyrags/            # 核心库（可复用逻辑）
+  config.py              # 路径与实验参数
+  corpus/                # 语料层
+    cleaning.py          # 清洗、过滤、标题归一化
+    themes.py            # 五主题分类（规则 / LLM）
+    sentences.py         # 超长句切分
+    chunking.py          # DocumentChunker（chonkie 封装）
+scripts/                 # 一次性流水线 CLI
+  fetch_wiki.py
+  prepare_corpus.py
+  fix_long_sentences.py
+  build_chunks.py
+```

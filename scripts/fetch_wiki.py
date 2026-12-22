@@ -9,7 +9,7 @@ import argparse
 import urllib.request
 from pathlib import Path
 
-from . import params
+from ohmyrags.config import RAW_PATH
 
 URL = (
     "https://huggingface.co/datasets/wikimedia/wikipedia/resolve/main/"
@@ -20,7 +20,7 @@ URL = (
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default=URL)
-    ap.add_argument("--out", type=Path, default=params.RAW_PATH)
+    ap.add_argument("--out", type=Path, default=RAW_PATH)
     ap.add_argument("--force", action="store_true")
     args = ap.parse_args()
 
