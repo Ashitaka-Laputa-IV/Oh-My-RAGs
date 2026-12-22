@@ -1,0 +1,35 @@
+# Oh-My-RAGs
+
+中文维基语料流水线（移植自 `baby-rag-history`）：下载快照 → 清洗/筛选/五主题分类 → 长句切分 → 512-token chunk。
+
+## 使用
+
+```bash
+uv sync
+
+# 1) 下载 wikimedia/wikipedia 20231101.zh 的 train-00002 分片到 data/raw/
+uv run python -m scripts.fetch_wiki
+
+# 2) 清洗、过滤、五主题分类与嵌套抽样 → data/corpus.jsonl + data/manifest.json
+#    默认 --size 1000；--classifier rule 可离线运行
+uv run python -m scripts.prepare_corpus --size 1000 --classifier llm --workers 24
+
+# 3) 超长句按中文标点拆开，保证后续 chunk 不超过 512 token
+uv run python -m scripts.fix_long_sentences
+
+# 4) 切 chunk → data/chunks.jsonl + data/manifest-chunks.json
+uv run python -m scripts.build_chunks
+```
+
+## 参数
+
+| 项 | 值 |
+|---|---|
+| 原始分片 | `wikimedia/wikipedia` `20231101.zh` `train-00002-of-00006.parquet` |
+| 主题 | person / geo / tech / hist / art，各 200 篇 |
+| 过滤 | 800–4000 字、CJK 比例 ≥ 0.3、排除列表/消歧义/车站等标题、去重 |
+| 归一化 | `zhconv` 转简体；清理引用标记、空括号、参考文献段等 |
+| 抽样 | `blake2b(seed:rank:normalize_title(title))` 确定性嵌套抽样 |
+| chunk | chonkie `SentenceChunker`，512 token / overlap 64，`cl100k_base`，分隔符 `。！？；\n` |
+
+`data/` 不入库（约 120 MB parquet + 衍生语料，CC-BY-SA-4.0）。
