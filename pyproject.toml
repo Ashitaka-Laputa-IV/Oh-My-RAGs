@@ -11,7 +11,7 @@ dependencies = [
     "tiktoken>=0.14",
     "chonkie>=1.7",
     "langchain-core>=1.0",
-    "langchain-openai>=1.8",
+    "langchain-litellm>=0.5",
 ]
 
 [build-system]

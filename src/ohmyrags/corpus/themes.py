@@ -66,25 +66,27 @@ def classify_rule(title: str, text: str) -> str | None:
 
 
 def build_llm(model: str, base_url: str, api_key: str, workers: int):
-    """基于 LangChain 返回 (classify_one, classify_many, usage)。
+    """基于 LangChain LiteLLM 返回 (classify_one, classify_many, usage)。
 
     usage 累加服务商返回的真实 token 数，方便 manifest 直接报成本而不是估算。
     """
     import uuid
 
     from langchain_core.prompts import ChatPromptTemplate
-    from langchain_openai import ChatOpenAI
+    from langchain_litellm import ChatLiteLLM
 
+    # LiteLLM 用 openai/<model> 前缀把请求路由到 OpenAI 兼容网关。
+    model_id = model if "/" in model else f"openai/{model}"
     session_id = os.environ.get("OPENCODE_SESSION_ID") or f"ses_{uuid.uuid4().hex}"
-    llm = ChatOpenAI(
-        model=model,
-        base_url=base_url,
+    llm = ChatLiteLLM(
+        model=model_id,
+        api_base=base_url,
         api_key=api_key,
         temperature=0,
         max_tokens=400,
         timeout=60,
         max_retries=2,
-        default_headers={"x-opencode-session": session_id},
+        extra_headers={"x-opencode-session": session_id},
     )
     prompt = ChatPromptTemplate.from_template(LLM_PROMPT)
     chain = prompt | llm
@@ -94,8 +96,13 @@ def build_llm(model: str, base_url: str, api_key: str, workers: int):
         """从单条 LLM 回复里解析合法主题，并累计 token 用量。"""
         usage["calls"] += 1
         meta = getattr(message, "usage_metadata", None) or {}
-        usage["prompt_tokens"] += int(meta.get("input_tokens", 0))
-        usage["completion_tokens"] += int(meta.get("output_tokens", 0))
+        if meta:
+            usage["prompt_tokens"] += int(meta.get("input_tokens", 0))
+            usage["completion_tokens"] += int(meta.get("output_tokens", 0))
+        else:
+            token_usage = (getattr(message, "response_metadata", None) or {}).get("token_usage", {})
+            usage["prompt_tokens"] += int(token_usage.get("prompt_tokens", 0))
+            usage["completion_tokens"] += int(token_usage.get("completion_tokens", 0))
         raw = getattr(message, "content", "") or ""
         if not raw:
             raw = (getattr(message, "additional_kwargs", {}) or {}).get("reasoning_content", "")

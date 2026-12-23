@@ -80,3 +80,30 @@ uv run python -m scripts.build_chunks
 | `--manifest` | `data/manifest-chunks.json` | 输出统计 manifest（chunk 数、token 分布、重叠统计等） |
 
 切块参数不在命令行里改，统一在 `src/ohmyrags/config.py`：`CHUNK_SIZE`、`CHUNK_OVERLAP`、`ENCODING`、`DELIM`、`INCLUDE_DELIM`。
+
+## `scripts.make_auto_queries`
+
+自动从 `data/chunks.jsonl` 的文档中段 chunk 生成简易评测题，输出 `eval/queries/auto50.jsonl` 和运行记录 `eval/queries/auto50.manifest.json`。它是**简易题集**，用于跑通评测流程和做 baseline，不承担区分 9 个 rung 高级能力的任务。
+
+```bash
+# 查看候选 chunk 数量，不调 LLM
+uv run python -m scripts.make_auto_queries --dry-run
+
+# 完整生成：五主题各 10 题（默认 workers=2，避免限流）
+uv run python -m scripts.make_auto_queries
+```
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `--corpus` | `data/corpus.jsonl` | 输入语料 |
+| `--chunks` | `data/chunks.jsonl` | 输入 chunk |
+| `--out` | `eval/queries/auto50.jsonl` | 输出题库 |
+| `--per-theme` | `10` | 每个主题保留的题目数（候选多备 5 个） |
+| `--seed` | `42` | 候选抽样种子，固定后候选可复现 |
+| `--workers` | `2` | LLM 并发数；并发过高会触发 OpenCode Go 限流 |
+| `--model` | `opencode_go/deepseek-v4.1-flash` | 出题模型，走 ChatLiteLLM 的 OpenCode Go 提供商 |
+| `--dry-run` | 关闭 | 只选候选并打印数量 |
+
+生成规则：每个主题从不同文档中段（排除首尾 chunk、优先含数字）选候选；用 `llm.with_structured_output(QuestionDraft)` 直接得到 `question/answer/evidence`；校验 evidence 必须逐字出现在对应 chunk 内、长度与字段合法；不足 50 题则中止且不覆盖旧文件。运行前需设置 `OPENCODE_GO_API_KEY`（或 `.env`）。
+
+题目字段与使用说明见 [`eval-queries.md`](eval-queries.md)。
