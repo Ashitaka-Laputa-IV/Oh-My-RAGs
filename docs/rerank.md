@@ -69,5 +69,5 @@ uv run python -m unittest tests.test_rerank -v
 ## 限制
 
 - 依赖 `jina_ai/` 适配器访问 SiliconFlow 的兼容性；若 LiteLLM 以后支持 SiliconFlow/OpenAI rerank，或 SiliconFlow 改接口，需改 `expected_rerank_model()`/调用参数并重跑 smoke
-- 暂未实现 RRF 融合；输入可以是单路 hits 或未来融合后的 hits
+- 输入可以是单路 hits 或 RRF 融合后的 hits（融合见 [`fusion.md`](fusion.md)）
 - 不缓存 rerank 结果，不持久化
