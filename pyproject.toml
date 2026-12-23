@@ -10,6 +10,8 @@ dependencies = [
     "ijson>=3.3",
     "tiktoken>=0.14",
     "chonkie>=1.7",
+    "jieba>=0.42",
+    "rank-bm25>=0.2",
     "langchain-core>=1.0",
     "langchain-litellm>=0.5",
 ]
