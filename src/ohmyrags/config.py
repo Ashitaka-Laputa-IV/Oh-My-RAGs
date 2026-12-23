@@ -1,9 +1,16 @@
 """路径与参数。不放业务逻辑。"""
 
+from __future__ import annotations
+
+import os
 from pathlib import Path
+
+from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "data"
+
+load_dotenv(ROOT / ".env")
 
 # 原始分片与衍生语料文件
 RAW_PATH = DATA / "raw" / "zhwiki-00002.parquet"
@@ -14,6 +21,17 @@ CHUNKS_MANIFEST_PATH = DATA / "manifest-chunks.json"
 BM25_DIR = DATA / "bm25"
 BM25_TOKENS_PATH = BM25_DIR / "tokens.jsonl"
 BM25_MANIFEST_PATH = BM25_DIR / "manifest.json"
+
+# Dense 向量索引
+
+SILICONFLOW_BASE_URL = os.environ.get("SILICONFLOW_BASE_URL", "https://api.siliconflow.cn/v1")
+EMBED_MODEL = os.environ.get("EMBED_MODEL", "BAAI/bge-m3")
+RERANK_MODEL = os.environ.get("RERANK_MODEL", "BAAI/bge-reranker-v2-m3")
+EMBED_DIMENSION = 1024
+CHROMA_DIR = DATA / "chroma"
+DENSE_COLLECTION = "chunks"
+DENSE_MANIFEST_PATH = DATA / "manifest-dense.json"
+DENSE_BATCH_SIZE = 32
 
 # 抽样
 SEED = "42"
