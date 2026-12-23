@@ -1,0 +1,16 @@
+{
+  "corpus_sha256": "e942f35634be431c61f5df0051c3caa10d85763b1f40d4a13e33d480f796538e",
+  "seed": 42,
+  "model": "opencode_go/deepseek-v4.1-flash",
+  "questions": 50,
+  "themes": {
+    "person": 10,
+    "geo": 10,
+    "tech": 10,
+    "hist": 10,
+    "art": 10
+  },
+  "failed_candidates": 9,
+  "elapsed_sec": 804.6,
+  "created_at": "2026-12-23T11:55:37+00:00"
+}

@@ -45,11 +45,10 @@ uv run python -m scripts.prepare_corpus --size 1000 --dry-run
 | `--candidate-limit` | `pool*6` | 通过规则过滤的候选上限，达到后停止扫描源文件 |
 | `--classifier` | `llm` | 分类方式：`llm` 或 `rule`（离线关键词规则） |
 | `--workers` | `8` | LLM 分类并发数 |
-| `--llm-model` | `deepseek-v4.1-flash` | LLM 分类模型 |
-| `--llm-base` | OpenCode Go 网关 | LLM API base URL |
+| `--llm-model` | `deepseek-v4.1-flash` | LLM 分类模型（自动走 `opencode_go/` provider） |
 | `--dry-run` | 关闭 | 只打印统计，不写任何文件 |
 
-LLM 模式需要的 API key 从环境变量 `OPENCODE_GO_API_KEY` / `OPENCODE_API_KEY` / `SILICONFLOW_API_KEY` 读取，读不到再尝试当前目录的 `.env`（模板见 `.env.example`）。
+LLM 模式通过 `langchain-litellm` 的 `opencode_go/` provider 自动读取 `OPENCODE_GO_API_KEY`（模板见 `.env.example`），无需手填 base URL 或 key。
 
 ## `scripts.fix_long_sentences`
 
@@ -80,3 +79,30 @@ uv run python -m scripts.build_chunks
 | `--manifest` | `data/manifest-chunks.json` | 输出统计 manifest（chunk 数、token 分布、重叠统计等） |
 
 切块参数不在命令行里改，统一在 `src/ohmyrags/config.py`：`CHUNK_SIZE`、`CHUNK_OVERLAP`、`ENCODING`、`DELIM`、`INCLUDE_DELIM`。
+
+## `scripts.make_auto_queries`
+
+自动从 `data/chunks.jsonl` 的文档中段 chunk 生成简易评测题，输出 `eval/queries/auto50.jsonl` 和运行记录 `eval/queries/auto50.manifest.json`。它是**简易题集**，用于跑通评测流程和做 baseline，不承担区分 9 个 rung 高级能力的任务。
+
+```bash
+# 查看候选 chunk 数量，不调 LLM
+uv run python -m scripts.make_auto_queries --dry-run
+
+# 完整生成：五主题各 10 题（默认 workers=2，避免限流）
+uv run python -m scripts.make_auto_queries
+```
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `--corpus` | `data/corpus.jsonl` | 输入语料 |
+| `--chunks` | `data/chunks.jsonl` | 输入 chunk |
+| `--out` | `eval/queries/auto50.jsonl` | 输出题库 |
+| `--per-theme` | `10` | 每个主题保留的题目数（候选多备 5 个） |
+| `--seed` | `42` | 候选抽样种子，固定后候选可复现 |
+| `--workers` | `2` | LLM 并发数；并发过高会触发 OpenCode Go 限流 |
+| `--model` | `opencode_go/deepseek-v4.1-flash` | 出题模型，走 ChatLiteLLM 的 OpenCode Go 提供商 |
+| `--dry-run` | 关闭 | 只选候选并打印数量 |
+
+生成规则：每个主题从不同文档中段（排除首尾 chunk、优先含数字）选候选；用 `llm.with_structured_output(QuestionDraft)` 直接得到 `question/answer/evidence`；硬校验题面 ≤60 字、答案 ≤20 字、evidence 10–40 字、答案逐字出现在 evidence 且 evidence 在 chunk 内、答案不出现在题面；再用 `with_structured_output(Review)` 审校自包含性、唯一性与事实一致性，不合格带审校意见重试一次；每主题保留前 10 道合格题，不足 50 题则中止且不覆盖旧文件。运行前需设置 `OPENCODE_GO_API_KEY`（或 `.env`）。
+
+题目字段与使用说明见 [`eval-queries.md`](eval-queries.md)。

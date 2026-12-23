@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import re
-from pathlib import Path
 
 THEME_KEYWORDS: dict[str, list[str]] = {
     "person": ["演员", "作家", "歌手", "导演", "政治家", "科学家", "哲学家", "画家",
@@ -65,26 +64,26 @@ def classify_rule(title: str, text: str) -> str | None:
     return best_body if body[best_body] >= 4 else None
 
 
-def build_llm(model: str, base_url: str, api_key: str, workers: int):
-    """基于 LangChain 返回 (classify_one, classify_many, usage)。
+def build_llm(model: str, workers: int):
+    """基于 LangChain LiteLLM 返回 (classify_one, classify_many, usage)。
 
     usage 累加服务商返回的真实 token 数，方便 manifest 直接报成本而不是估算。
     """
     import uuid
 
     from langchain_core.prompts import ChatPromptTemplate
-    from langchain_openai import ChatOpenAI
+    from langchain_litellm import ChatLiteLLM
 
+    # LiteLLM 原生支持 OpenCode Go provider，自动解析 base URL 与 API key。
+    model_id = model if "/" in model else f"opencode_go/{model}"
     session_id = os.environ.get("OPENCODE_SESSION_ID") or f"ses_{uuid.uuid4().hex}"
-    llm = ChatOpenAI(
-        model=model,
-        base_url=base_url,
-        api_key=api_key,
+    llm = ChatLiteLLM(
+        model=model_id,
         temperature=0,
-        max_tokens=400,
+        max_tokens=1200,
         timeout=60,
         max_retries=2,
-        default_headers={"x-opencode-session": session_id},
+        extra_headers={"x-opencode-session": session_id},
     )
     prompt = ChatPromptTemplate.from_template(LLM_PROMPT)
     chain = prompt | llm
@@ -94,8 +93,13 @@ def build_llm(model: str, base_url: str, api_key: str, workers: int):
         """从单条 LLM 回复里解析合法主题，并累计 token 用量。"""
         usage["calls"] += 1
         meta = getattr(message, "usage_metadata", None) or {}
-        usage["prompt_tokens"] += int(meta.get("input_tokens", 0))
-        usage["completion_tokens"] += int(meta.get("output_tokens", 0))
+        if meta:
+            usage["prompt_tokens"] += int(meta.get("input_tokens", 0))
+            usage["completion_tokens"] += int(meta.get("output_tokens", 0))
+        else:
+            token_usage = (getattr(message, "response_metadata", None) or {}).get("token_usage", {})
+            usage["prompt_tokens"] += int(token_usage.get("prompt_tokens", 0))
+            usage["completion_tokens"] += int(token_usage.get("completion_tokens", 0))
         raw = getattr(message, "content", "") or ""
         if not raw:
             raw = (getattr(message, "additional_kwargs", {}) or {}).get("reasoning_content", "")
@@ -136,16 +140,3 @@ def build_llm(model: str, base_url: str, api_key: str, workers: int):
     return classify, classify_many, usage
 
 
-def load_api_key() -> str:
-    """先读环境变量里可用的 LLM API key，没有再读 `.env` 文件。"""
-    names = ("OPENCODE_GO_API_KEY", "OPENCODE_API_KEY", "SILICONFLOW_API_KEY")
-    for name in names:
-        if os.environ.get(name):
-            return os.environ[name]
-    env_file = Path(".env")
-    if env_file.exists():
-        for line in env_file.read_text(encoding="utf-8").splitlines():
-            for name in names:
-                if line.startswith(f"{name}="):
-                    return line.split("=", 1)[1].strip().strip("'\"")
-    return ""
