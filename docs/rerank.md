@@ -49,8 +49,8 @@ reranked = rerank_hits(
 
 ## 代码与测试
 
-- `src/ohmyrags/rag/rerank.py`：`rerank_hits`、`expected_rerank_model`、`RerankError`
-- `tests/test_rerank.py`：6 个离线测试（mock `litellm.rerank`），覆盖调用参数、映射/排序、输入不可变、空输入不调用、`top_n` 截断、缺 key、异常脱敏、非法 index
+- `src/ohmyrags/rag/rerank.py`：`build_reranker()`（绑定 model/api_base/api_key/timeout 的 `functools.partial(litellm.rerank)` 工厂）、`rerank_hits`、`expected_rerank_model`、`RerankError`
+- `tests/test_rerank.py`：7 个离线测试（mock `litellm.rerank`），覆盖工厂绑定配置/缺 key、调用参数、映射/排序、输入不可变、空输入不调用、`top_n` 截断、异常脱敏、非法 index
 
 ```bash
 uv run python -m unittest tests.test_rerank -v

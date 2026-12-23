@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from functools import partial
 from typing import Any
 
 import litellm
@@ -19,6 +20,20 @@ def expected_rerank_model() -> str:
     return RERANK_MODEL if RERANK_MODEL.startswith("jina_ai/") else f"jina_ai/{RERANK_MODEL}"
 
 
+def build_reranker():
+    """构造绑定 model/api_base/api_key/timeout 的 LiteLLM rerank 调用器。"""
+    api_key = os.environ.get("SILICONFLOW_API_KEY")
+    if not api_key:
+        raise RerankError("SILICONFLOW_API_KEY is not set")
+    return partial(
+        litellm.rerank,
+        model=expected_rerank_model(),
+        api_base=os.environ.get("SILICONFLOW_BASE_URL", SILICONFLOW_BASE_URL),
+        api_key=api_key,
+        timeout=60,
+    )
+
+
 def _field(item: Any, name: str) -> Any:
     """兼容 dict / pydantic 对象字段读取。"""
     if isinstance(item, dict):
@@ -33,23 +48,19 @@ def rerank_hits(query: str, hits: list[dict], *, top_n: int = RERANK_TOP_N) -> l
     """
     if top_n <= 0 or not hits:
         return []
-    api_key = os.environ.get("SILICONFLOW_API_KEY")
-    if not api_key:
-        raise RerankError("SILICONFLOW_API_KEY is not set")
-
     documents = [str(hit.get("text", "")) for hit in hits]
     try:
-        response = litellm.rerank(
-            model=expected_rerank_model(),
+        reranker = build_reranker()
+        response = reranker(
             query=query,
             documents=documents,
             top_n=min(top_n, len(hits)),
-            api_base=os.environ.get("SILICONFLOW_BASE_URL", SILICONFLOW_BASE_URL),
-            api_key=api_key,
-            timeout=60,
         )
+    except RerankError:
+        raise
     except Exception as exc:  # noqa: BLE001
-        message = str(exc).replace(api_key, "***")
+        api_key = os.environ.get("SILICONFLOW_API_KEY", "")
+        message = str(exc).replace(api_key, "***") if api_key else str(exc)
         raise RerankError(f"rerank 调用失败：{type(exc).__name__}: {message}") from exc
 
     results = getattr(response, "results", None) or []

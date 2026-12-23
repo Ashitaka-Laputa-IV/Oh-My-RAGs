@@ -54,6 +54,19 @@ class RerankTest(unittest.TestCase):
         self.assertEqual(out[0]["text"], "火星殖民计划")
         self.assertEqual(hits, original)
 
+    def test_build_reranker_binds_config_and_validates_key(self) -> None:
+        with mock.patch.object(rerank.litellm, "rerank", return_value=SimpleNamespace(results=[])) as mocked:
+            runner = rerank.build_reranker()
+            runner(query="q", documents=["a"], top_n=1)
+        kwargs = mocked.call_args.kwargs
+        self.assertEqual(kwargs["model"], "jina_ai/BAAI/bge-reranker-v2-m3")
+        self.assertEqual(kwargs["api_base"], "https://example.test/v1")
+        self.assertEqual(kwargs["api_key"], "test-key")
+        self.assertEqual(kwargs["timeout"], 60)
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(rerank.RerankError):
+                rerank.build_reranker()
+
     def test_empty_hits_no_call(self) -> None:
         with mock.patch.object(rerank.litellm, "rerank") as mocked:
             self.assertEqual(rerank.rerank_hits("q", []), [])
