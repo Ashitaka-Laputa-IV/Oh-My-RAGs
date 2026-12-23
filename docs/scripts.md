@@ -120,4 +120,23 @@ uv run python -m scripts.build_bm25_tokens
 
 切词规则、缓存失效条件和加载 API 见 [`bm25.md`](bm25.md)。
 
+## `scripts.build_dense_index`
+
+构建/重建 Chroma dense 向量索引：读取 `data/chunks.jsonl`，通过 `LiteLLMEmbeddings` 调 SiliconFlow `BAAI/bge-m3` 嵌入，写入 `data/chroma/` 和 `data/manifest-dense.json`。
+
+```bash
+uv run python -m scripts.build_dense_index
+uv run python -m scripts.build_dense_index --rebuild
+```
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `--chunks` | `data/chunks.jsonl` | 输入 chunk 文件 |
+| `--chroma-dir` | `data/chroma` | Chroma 持久化目录 |
+| `--manifest` | `data/manifest-dense.json` | 索引版本/配置 manifest |
+| `--batch` | `32` | 每批嵌入并写入的 chunk 数 |
+| `--rebuild` | 关闭 | 删除并重建 `chunks` collection |
+
+需要 `.env` 中的 `SILICONFLOW_API_KEY`；详细存储、校验、查询方式见 [`embeddings.md`](embeddings.md)。
+
 题目字段与使用说明见 [`eval-queries.md`](eval-queries.md)。

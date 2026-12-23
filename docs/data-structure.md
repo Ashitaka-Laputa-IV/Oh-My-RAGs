@@ -148,3 +148,14 @@ data/
 | `manifest.json` | `chunks_sha256`、`chunks`、`total_tokens`、`tokenizer`、`jieba_version`、`rank_bm25_version`、`elapsed_sec`、`created_at` |
 
 `load_index()` 会校验 manifest 中的 `chunks_sha256`、tokenizer 与两个依赖版本；不一致直接报错，要求重跑构建脚本。
+
+## 9. Dense 向量索引 `data/chroma/` + `data/manifest-dense.json`
+
+由 `scripts.build_dense_index` 生成，详见 [`embeddings.md`](embeddings.md)。
+
+| 路径 | 说明 |
+|---|---|
+| `data/chroma/` | Chroma 本地持久化（SQLite + HNSW）；collection `chunks`；HNSW space cosine；每条 id=`chunk_id`，document=`chunk["text"]`，metadata=`{chunk_id, doc_id, title, theme}`，另存 1024 维 embedding |
+| `data/manifest-dense.json` | `chunks_sha256`、`chunks`、`collection`、`model`、`embedding_model`、`dimension`、`distance`、`batch_size`、`elapsed_sec`、`created_at` |
+
+cosine 分数不存储；查询时由 Chroma 按 collection 配置计算，LangChain `similarity_search_with_relevance_scores()` 返回 0–1 relevance。
