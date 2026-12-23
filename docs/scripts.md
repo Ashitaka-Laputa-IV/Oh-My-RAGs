@@ -104,6 +104,6 @@ uv run python -m scripts.make_auto_queries
 | `--model` | `opencode_go/deepseek-v4.1-flash` | 出题模型，走 ChatLiteLLM 的 OpenCode Go 提供商 |
 | `--dry-run` | 关闭 | 只选候选并打印数量 |
 
-生成规则：每个主题从不同文档中段（排除首尾 chunk、优先含数字）选候选；用 `llm.with_structured_output(QuestionDraft)` 直接得到 `question/answer/evidence`；校验 evidence 必须逐字出现在对应 chunk 内、长度与字段合法；不足 50 题则中止且不覆盖旧文件。运行前需设置 `OPENCODE_GO_API_KEY`（或 `.env`）。
+生成规则：每个主题从不同文档中段（排除首尾 chunk、优先含数字）选候选；用 `llm.with_structured_output(QuestionDraft)` 直接得到 `question/answer/evidence`；硬校验题面 ≤60 字、答案 ≤20 字、evidence 10–40 字、答案逐字出现在 evidence 且 evidence 在 chunk 内、答案不出现在题面；再用 `with_structured_output(Review)` 审校自包含性、唯一性与事实一致性，不合格带审校意见重试一次；每主题保留前 10 道合格题，不足 50 题则中止且不覆盖旧文件。运行前需设置 `OPENCODE_GO_API_KEY`（或 `.env`）。
 
 题目字段与使用说明见 [`eval-queries.md`](eval-queries.md)。

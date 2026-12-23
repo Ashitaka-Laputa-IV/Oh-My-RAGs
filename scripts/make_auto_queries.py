@@ -26,11 +26,27 @@ from ohmyrags.config import CHUNKS_PATH, CORPUS_PATH
 from ohmyrags.corpus.themes import THEMES
 
 PROMPT = """你是中文维基百科的出题人。根据下面的条目片段，写一道中文事实题。
-要求：答案必须是片段中明确写出的事实；题面自包含，不用“该组合/他/三年后”等指代，不出现“片段中”；
-evidence 是片段中连续原文 10-50 字；只输出 JSON。
+要求：
+1. 只问片段中明确写出的一个事实，答案唯一。
+2. 题面自包含、语法自然、不超过 60 字；直接写条目主体或实体名，不用“该/本/其/他/这/那/双方/二人/上述/片段中/根据片段”等指代。
+3. 答案不超过 20 字，优先名词、数字、日期或职务；不要整句，也不要重复题干已出现的词（如问“哪一集团的总裁”只答集团名）。
+4. 答案必须逐字出现在 evidence 中；evidence 是片段中连续原文 10-40 字。
+5. 只输出 JSON。
 文档标题：{title}
 片段：
 {chunk}
+"""
+
+REVIEW_PROMPT = """你是 RAG 评测题库审校。判断下面这道中文事实题是否合格：
+1. 题面自包含、语法自然、不超过 60 字，不依赖前文，不出现“该/本/其/他/这/那/双方/二人/上述/片段中”等指代。
+2. 只问一个明确事实，答案唯一；答案不超过 20 字，不是整句，不重复题干已有短语。
+3. 答案逐字出现在 evidence 中；evidence 是片段连续原文且足以单独支撑答案；答案与片段事实一致。
+题目：{question}
+答案：{answer}
+evidence：{evidence}
+片段：
+{chunk}
+只输出 JSON。
 """
 
 
@@ -40,6 +56,13 @@ class QuestionDraft(BaseModel):
     question: str
     answer: str
     evidence: str
+
+
+class Review(BaseModel):
+    """审校结果。"""
+
+    ok: bool
+    issues: list[str]
 
 
 def pick_candidates(docs: list[dict], chunks: list[dict], n: int, seed: int) -> list[dict]:
@@ -70,27 +93,44 @@ def pick_candidates(docs: list[dict], chunks: list[dict], n: int, seed: int) -> 
     return picked
 
 
-def make_one(question_maker, item: dict) -> dict | None:
-    """对单个 chunk 出题并校验；失败重试一次，仍失败返回 None。"""
+def make_one(question_maker, reviewer, item: dict) -> dict | None:
+    """对单个 chunk 出题、硬校验并请审校复核；不合格带反馈重试，最多 2 次。"""
     doc, chunk = item["doc"], item["chunk"]
+    body = chunk["text"][:1800]
+    feedback = ""
     for _ in range(2):
         try:
-            draft = question_maker.invoke(PROMPT.format(title=doc["title"], chunk=chunk["text"][:1800]))
+            draft = question_maker.invoke(PROMPT.format(title=doc["title"], chunk=body) + feedback)
         except Exception:  # noqa: BLE001
             continue
         q, a, e = draft.question.strip(), draft.answer.strip(), draft.evidence.strip()
-        if q and a and e and 8 <= len(q) <= 100 and len(a) <= 80 and 10 <= len(e) <= 60 and e in chunk["text"]:
-            return {
-                "type": "auto",
-                "theme": item["theme"],
-                "question": q,
-                "gold_answer": a,
-                "gold_doc_ids": [doc["doc_id"]],
-                "gold_chunk_ids": [chunk["chunk_id"]],
-                "evidence": e,
-                "should_abstain": False,
-                "authored": "llm",
-            }
+        if not (
+            q and a and e
+            and 8 <= len(q) <= 60 and 0 < len(a) <= 20 and 10 <= len(e) <= 40
+            and a in e and e in body and a not in q
+            and not re.search(r"片段|本文|文中|上述|双方|二人", q)
+        ):
+            feedback = "\n\n上一次输出不合格：检查字数上限、答案必须逐字出现在 evidence 中、题面不得依赖前文。请重写。"
+            continue
+        try:
+            review = reviewer.invoke(REVIEW_PROMPT.format(
+                question=q, answer=a, evidence=e, chunk=body))
+        except Exception:  # noqa: BLE001
+            continue
+        if not review.ok:
+            feedback = "\n\n上一次不合格：" + "；".join(review.issues[:3]) + "。请重写。"
+            continue
+        return {
+            "type": "auto",
+            "theme": item["theme"],
+            "question": q,
+            "gold_answer": a,
+            "gold_doc_ids": [doc["doc_id"]],
+            "gold_chunk_ids": [chunk["chunk_id"]],
+            "evidence": e,
+            "should_abstain": False,
+            "authored": "llm",
+        }
     return None
 
 
@@ -117,17 +157,18 @@ def main() -> int:
     # OpenCode Go 网关要求 x-opencode-session 路由头；其余 base_url/key 由 provider 自动处理。
     session = os.environ.get("OPENCODE_SESSION_ID") or f"ses_{uuid.uuid4().hex}"
     llm = ChatLiteLLM(
-        model=args.model, temperature=0, max_tokens=1200,
+        model=args.model, temperature=0, max_tokens=2000,
         extra_headers={"x-opencode-session": session},
     )
     question_maker = llm.with_structured_output(QuestionDraft)
+    reviewer = llm.with_structured_output(Review)
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
-        results = list(pool.map(lambda item: make_one(question_maker, item), candidates))
+        results = list(pool.map(lambda item: make_one(question_maker, reviewer, item), candidates))
 
     kept: dict[str, list[dict]] = {t: [] for t in THEMES}
     for item, row in zip(candidates, results):
         bucket = kept[item["theme"]]
-        if row and len(bucket) < args.per_theme and row["question"] not in {r["question"] for r in bucket}:
+        if row and len(bucket) < args.per_theme and row["question"] not in {r["question"] for r in bucket} and row["gold_answer"] not in {r["gold_answer"] for r in bucket}:
             bucket.append(row)
     rows = [row for theme in THEMES for row in kept[theme][: args.per_theme]]
     for i, row in enumerate(rows, start=1):

@@ -31,13 +31,24 @@
 ### 生成逻辑
 
 1. 每个主题从不同文档中段选 15 个候选 chunk（文档 chunk 数 ≥2、排除首尾、`len(text) >= 250`、优先含数字）。
-2. 并发调用 `opencode_go/deepseek-v4.1-flash`，用 `with_structured_output(QuestionDraft)` 直接得到 `question/answer/evidence`，`temperature=0`。
-3. 硬校验：`question` 8–100 字、`answer` ≤80 字、`evidence` 10–60 字且必须是该 chunk 原文子串；失败最多重试 2 次。
-4. 每个主题保留前 10 道有效题并去重；不足 50 道则中止且不覆盖旧文件。
-5. 写 `eval/queries/auto50.jsonl` 和 `eval/queries/auto50.manifest.json`。
+2. 并发调用 `opencode_go/deepseek-v4.1-flash`（`workers=2`，更高并发会触发 OpenCode Go 限流），用 `with_structured_output(QuestionDraft)` 直接得到 `question/answer/evidence`，`temperature=0`、`max_tokens=2000`。
+3. 硬校验：题面 8–60 字、答案 ≤20 字、evidence 10–40 字；答案必须逐字出现在 evidence 中；evidence 必须在 chunk 原文中；答案不能出现在题面中；题面不得出现“片段/本文/上述/双方/二人”。
+4. LLM 审校：用 `with_structured_output(Review)` 检查题面自包含、答案唯一简练、答案与片段事实一致；不合格时把审校意见附到下一次提示里重写，最多 2 次尝试。
+5. 每个主题保留前 10 道通过审校的题并按题面/答案去重；不足 50 道则中止且不覆盖旧文件。
+6. 写 `eval/queries/auto50.jsonl` 和 `eval/queries/auto50.manifest.json`。
+
+### 三轮迭代记录
+
+| 轮次 | 改动 | 结果 |
+|---|---|---|
+| R1 | 初版 prompt：要求片段事实、自包含、evidence 为原文子串 | 50 题；题面中位 27 / 最大 65 字，答案中位 6 / 最大 27 字；独立审校 40/50 通过。问题：答案重复题干用词（如“罗地亚集团执行总裁”）、整句当答案、问法生硬 |
+| R2 | 约束题面 ≤60 字、答案 ≤20 字、禁用“片段/本文”等；硬校验加答案不在题面、去重；evidence 收窄到 10–45 字 | 50 题；题面中位 22 / 最大 44 字，答案最大 13 字；审校 46/50 通过。发现 3 类问题：答案不在 evidence 中、题面未交代“双方”指谁、问题与片段事实不一致 |
+| R3 | 硬校验要求答案逐字出现在 evidence、题面 ≤60 字/答案 ≤20 字/evidence 10–40 字、禁用“双方/二人”等指代；新增 `Review` 审校链，不合格带审校意见重试一次；`max_tokens` 提到 2000 避免推理吃光输出 | 50 题（75 候选，9 个淘汰）；题面中位 22 / 最大 46 字，答案中位 4 / 最大 13 字；硬校验全过；复检 48/50 通过，另 2 条为复检器 JSON 解析失败，人工看无内容问题 |
+
+最终产物校验：50 题、五主题各 10、问句与答案均唯一、`evidence` 50/50 在对应 chunk 原文内、答案 50/50 在 `evidence` 内、答案均不在题面中、目标 chunk 均在文档非首尾；21/50 题面仍含文档标题（简易题定位所致）。
 
 ### 已知局限
 
-- 题面点名实体、单跳单 chunk，简单题，预期多数 RAG 都能答对，只适合流程验证和基线。
-- LLM 生成的事实题未逐题人工审核，可能存在问法生硬或答案不唯一的情况。
+- 题面点名实体、单跳单 chunk，简单题，预期多数 RAG 都能答对，只适合流程验证和基线；仍非区分 9 个 rung 高级能力的诊断题集。
+- LLM 生成与 LLM 审校使用同一模型，存在共同盲区（如复检中仍残留的弱问法），未逐题人工精修。
 - 换语料或改切块后，`gold_doc_ids` / `gold_chunk_ids` 可能失效，需要重新生成。
