@@ -123,5 +123,5 @@ uv run python -m unittest discover -s tests -v
 
 - 当前只做 dense 索引与检索；hybrid RRF、rerank、contextual/RAPTOR 不在本次范围
 - `.env` 只存在本机且已被 `.gitignore` 忽略，不入库、不写日志
-- `RERANK_MODEL=BAAI/bge-reranker-v2-m3` 已在 `.env` / `config.py` 预留；后续可用 `litellm.rerank(model="jina_ai/BAAI/bge-reranker-v2-m3", api_base=SiliconFlow...)`（已实测可通，但尚未实现 rerank 模块）
+- `RERANK_MODEL=BAAI/bge-reranker-v2-m3` 已在 `.env` / `config.py` 配置；rerank 组件见 [`rerank.md`](rerank.md)
 - 只索引 `chunk["text"]`，不拼 title；不手算归一化/分数
