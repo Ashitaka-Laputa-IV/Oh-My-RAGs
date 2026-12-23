@@ -27,6 +27,7 @@ BM25_MANIFEST_PATH = BM25_DIR / "manifest.json"
 SILICONFLOW_BASE_URL = os.environ.get("SILICONFLOW_BASE_URL", "https://api.siliconflow.cn/v1")
 EMBED_MODEL = os.environ.get("EMBED_MODEL", "BAAI/bge-m3")
 RERANK_MODEL = os.environ.get("RERANK_MODEL", "BAAI/bge-reranker-v2-m3")
+RERANK_TOP_N = 5
 EMBED_DIMENSION = 1024
 CHROMA_DIR = DATA / "chroma"
 DENSE_COLLECTION = "chunks"
