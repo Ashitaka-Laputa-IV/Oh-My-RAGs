@@ -105,4 +105,19 @@ uv run python -m scripts.make_auto_queries
 
 生成规则：每个主题从不同文档中段（排除首尾 chunk、优先含数字）选候选；用 `llm.with_structured_output(QuestionDraft)` 直接得到 `question/answer/evidence`；硬校验题面 ≤60 字、答案 ≤20 字、evidence 10–40 字、答案逐字出现在 evidence 且 evidence 在 chunk 内、答案不出现在题面；再用 `with_structured_output(Review)` 审校自包含性、唯一性与事实一致性，不合格带审校意见重试一次；每主题保留前 10 道合格题，不足 50 题则中止且不覆盖旧文件。运行前需设置 `OPENCODE_GO_API_KEY`（或 `.env`）。
 
+## `scripts.build_bm25_tokens`
+
+切词 `data/chunks.jsonl` 并缓存到 `data/bm25/tokens.jsonl` + `data/bm25/manifest.json`，供 `ohmyrags.rag.bm25.load_index()` 直接加载，避免每次启动重切语料。
+
+```bash
+uv run python -m scripts.build_bm25_tokens
+```
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `--chunks` | `data/chunks.jsonl` | 输入 chunk 文件 |
+| `--out-dir` | `data/bm25` | 输出目录（含 `tokens.jsonl`、`manifest.json`） |
+
+切词规则、缓存失效条件和加载 API 见 [`bm25.md`](bm25.md)。
+
 题目字段与使用说明见 [`eval-queries.md`](eval-queries.md)。

@@ -11,6 +11,9 @@ CORPUS_PATH = DATA / "corpus.jsonl"
 CORPUS_MANIFEST_PATH = DATA / "manifest.json"
 CHUNKS_PATH = DATA / "chunks.jsonl"
 CHUNKS_MANIFEST_PATH = DATA / "manifest-chunks.json"
+BM25_DIR = DATA / "bm25"
+BM25_TOKENS_PATH = BM25_DIR / "tokens.jsonl"
+BM25_MANIFEST_PATH = BM25_DIR / "manifest.json"
 
 # 抽样
 SEED = "42"

@@ -12,6 +12,9 @@ data/
   manifest.json               # 语料构建统计（过滤、用量、成本、耗时）
   chunks.jsonl                # 切块后的 chunk 记录
   manifest-chunks.json        # 切块统计与校验参数
+  bm25/
+    tokens.jsonl              # 每个 chunk 的 jieba 切词结果
+    manifest.json             # chunks 指纹、tokenizer/依赖版本
 ```
 
 ## 1. 原始分片 `data/raw/zhwiki-00002.parquet`
@@ -134,3 +137,14 @@ data/
 ## 7. 与后续 eval 的衔接（规划）
 
 当前只落地语料层。后续评测集与运行结果建议沿用独立目录（例如 `eval/`、`results/`），通过 `doc_id` / `chunk_id` 引用这里的文档和 chunk，不直接修改 `corpus.jsonl` / `chunks.jsonl`，以保持语料指纹稳定。
+
+## 8. BM25 token 缓存 `data/bm25/`
+
+由 `scripts.build_bm25_tokens` 生成，详见 [`bm25.md`](bm25.md)。
+
+| 文件 | 说明 |
+|---|---|
+| `tokens.jsonl` | 每行 `{"chunk_id", "tokens"}`，顺序与 `chunks.jsonl` 一致 |
+| `manifest.json` | `chunks_sha256`、`chunks`、`total_tokens`、`tokenizer`、`jieba_version`、`rank_bm25_version`、`elapsed_sec`、`created_at` |
+
+`load_index()` 会校验 manifest 中的 `chunks_sha256`、tokenizer 与两个依赖版本；不一致直接报错，要求重跑构建脚本。
