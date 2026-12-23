@@ -41,7 +41,7 @@ from ohmyrags.corpus.cleaning import (
     normalize_title,
     reject_reason,
 )
-from ohmyrags.corpus.themes import THEMES, build_llm, classify_rule, load_api_key
+from ohmyrags.corpus.themes import THEMES, build_llm, classify_rule
 
 
 def iter_rows(path: Path):
@@ -96,7 +96,6 @@ def main() -> int:
     ap.add_argument("--classifier", choices=["llm", "rule"], default="llm")
     ap.add_argument("--workers", type=int, default=8, help="LLM concurrency")
     ap.add_argument("--llm-model", default="deepseek-v4.1-flash")
-    ap.add_argument("--llm-base", default="https://opencode.ai/inference/go/openai/v1")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--manifest", type=Path, default=CORPUS_MANIFEST_PATH)
     args = ap.parse_args()
@@ -115,11 +114,7 @@ def main() -> int:
     classify_many = None
     usage: dict = {"calls": 0, "failed": 0, "prompt_tokens": 0, "completion_tokens": 0}
     if args.classifier == "llm":
-        key = load_api_key()
-        if not key:
-            print("missing OPENCODE_GO_API_KEY / OPENCODE_API_KEY / SILICONFLOW_API_KEY")
-            return 2
-        classify, classify_many, usage = build_llm(args.llm_model, args.llm_base, key, args.workers)
+        classify, classify_many, usage = build_llm(args.llm_model, args.workers)
         print(f"classifier: llm ({args.llm_model}, workers={args.workers})")
     else:
         print("classifier: rule")

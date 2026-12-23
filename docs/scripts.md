@@ -45,11 +45,10 @@ uv run python -m scripts.prepare_corpus --size 1000 --dry-run
 | `--candidate-limit` | `pool*6` | 通过规则过滤的候选上限，达到后停止扫描源文件 |
 | `--classifier` | `llm` | 分类方式：`llm` 或 `rule`（离线关键词规则） |
 | `--workers` | `8` | LLM 分类并发数 |
-| `--llm-model` | `deepseek-v4.1-flash` | LLM 分类模型 |
-| `--llm-base` | OpenCode Go 网关 | LLM API base URL |
+| `--llm-model` | `deepseek-v4.1-flash` | LLM 分类模型（自动走 `opencode_go/` provider） |
 | `--dry-run` | 关闭 | 只打印统计，不写任何文件 |
 
-LLM 模式需要的 API key 从环境变量 `OPENCODE_GO_API_KEY` / `OPENCODE_API_KEY` / `SILICONFLOW_API_KEY` 读取，读不到再尝试当前目录的 `.env`（模板见 `.env.example`）。
+LLM 模式通过 `langchain-litellm` 的 `opencode_go/` provider 自动读取 `OPENCODE_GO_API_KEY`（模板见 `.env.example`），无需手填 base URL 或 key。
 
 ## `scripts.fix_long_sentences`
 
