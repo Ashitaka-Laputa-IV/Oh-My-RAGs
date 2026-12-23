@@ -1,0 +1,82 @@
+# 脚本使用说明
+
+所有脚本都通过 `uv run python -m scripts.<name>` 运行，路径默认从 `src/ohmyrags/config.py` 读取（相对仓库根目录定位）。建议按顺序执行：`fetch_wiki` → `prepare_corpus` → `fix_long_sentences` → `build_chunks`。
+
+## `scripts.fetch_wiki`
+
+下载中文维基快照分片（`wikimedia/wikipedia` `20231101.zh` 的 `train-00002-of-00006.parquet`）到 `data/raw/zhwiki-00002.parquet`。目标文件已存在时跳过。
+
+```bash
+uv run python -m scripts.fetch_wiki
+uv run python -m scripts.fetch_wiki --force --out data/raw/zhwiki-00002.parquet
+```
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `--url` | Hugging Face 分片地址 | 自定义下载地址 |
+| `--out` | `data/raw/zhwiki-00002.parquet` | 输出文件；先写 `.part` 再改名，避免中断留坏文件 |
+| `--force` | 关闭 | 目标已存在时强制重新下载 |
+
+## `scripts.prepare_corpus`
+
+读取 parquet/JSON 原始语料，依次做归一化、规则过滤、转简体、清洗、五主题分类和确定性嵌套抽样，输出 `data/corpus.jsonl` 与 `data/manifest.json`（记录过滤计数、LLM 用量、耗时和成本）。
+
+```bash
+# 默认：LLM 分类，抽 1000 篇
+uv run python -m scripts.prepare_corpus --size 1000 --classifier llm --workers 24
+
+# 离线：规则分类，不花钱
+uv run python -m scripts.prepare_corpus --size 1000 --classifier rule
+
+# 只统计不写文件
+uv run python -m scripts.prepare_corpus --size 1000 --dry-run
+```
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `--size` | `1000` | 最终保留的文档数，按五主题均分（每类 `size//5`） |
+| `--seed` | `42` | 抽样随机种子；相同 seed + 标题得到相同 `doc_id` 和顺序 |
+| `--source` | 自动查找 | 输入 parquet 或 JSON 文件；默认取 `data/raw/` 下第一个大于 1MB 的文件 |
+| `--out` | `data/corpus.jsonl` | 语料输出路径 |
+| `--manifest` | `data/manifest.json` | 运行统计输出路径 |
+| `--min-chars` | `800` | 清洗后的最少字符数 |
+| `--max-chars` | `4000` | 原始正文的最多字符数 |
+| `--per-theme-pool` | `size/5*3` | 每个主题保留的候选池大小，之后按哈希排序取前 `size/5` |
+| `--candidate-limit` | `pool*6` | 通过规则过滤的候选上限，达到后停止扫描源文件 |
+| `--classifier` | `llm` | 分类方式：`llm` 或 `rule`（离线关键词规则） |
+| `--workers` | `8` | LLM 分类并发数 |
+| `--llm-model` | `deepseek-v4.1-flash` | LLM 分类模型 |
+| `--llm-base` | OpenCode Go 网关 | LLM API base URL |
+| `--dry-run` | 关闭 | 只打印统计，不写任何文件 |
+
+LLM 模式需要的 API key 从环境变量 `OPENCODE_GO_API_KEY` / `OPENCODE_API_KEY` / `SILICONFLOW_API_KEY` 读取，读不到再尝试当前目录的 `.env`（模板见 `.env.example`）。
+
+## `scripts.fix_long_sentences`
+
+原地重写 `data/corpus.jsonl`：把超过 token 上限的句子在中文逗号处拆开并插入换行，保证后续切块能遵守 512-token 上限；未受影响的文档不变。
+
+```bash
+uv run python -m scripts.fix_long_sentences
+uv run python -m scripts.fix_long_sentences --limit 400
+```
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `--corpus` | `data/corpus.jsonl` | 要处理的语料文件（原地覆写，注意备份） |
+| `--limit` | `400` | 句子 token 上限；超过则拆分，低于它不改动 |
+
+## `scripts.build_chunks`
+
+用 `DocumentChunker`（chonkie `SentenceChunker`，512 token / overlap 64、`cl100k_base`、分隔符 `。！？；\n`）切分语料，输出 `data/chunks.jsonl` 和 `data/manifest-chunks.json`。写文件前会做完整性自检（覆盖全文、偏移精确、seq 连续、不超大小上限、无重复 id），任何一项失败直接退出且不写文件。
+
+```bash
+uv run python -m scripts.build_chunks
+```
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `--corpus` | `data/corpus.jsonl` | 输入语料文件 |
+| `--out` | `data/chunks.jsonl` | 输出 chunk 文件 |
+| `--manifest` | `data/manifest-chunks.json` | 输出统计 manifest（chunk 数、token 分布、重叠统计等） |
+
+切块参数不在命令行里改，统一在 `src/ohmyrags/config.py`：`CHUNK_SIZE`、`CHUNK_OVERLAP`、`ENCODING`、`DELIM`、`INCLUDE_DELIM`。
