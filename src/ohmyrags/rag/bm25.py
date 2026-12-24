@@ -41,14 +41,15 @@ def build_token_cache(
     *,
     tokens_path: Path | None = None,
     manifest_path: Path | None = None,
+    text_field: str = "text",
 ) -> dict:
-    """切词全部 chunks 并原子写出 tokens.jsonl + manifest.json，返回 manifest。"""
+    """切词全部 chunks 的指定文本字段并原子写出 tokens.jsonl + manifest.json。"""
     tokens_path = tokens_path or out_dir / BM25_TOKENS_PATH.name
     manifest_path = manifest_path or out_dir / BM25_MANIFEST_PATH.name
     started = time.perf_counter()
     chunks = [json.loads(line) for line in chunks_path.read_text(encoding="utf-8-sig").splitlines()
               if line.strip()]
-    rows = [{"chunk_id": row["chunk_id"], "tokens": tokenize(row["text"])} for row in chunks]
+    rows = [{"chunk_id": row["chunk_id"], "tokens": tokenize(row[text_field])} for row in chunks]
 
     tokens_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = tokens_path.with_name(tokens_path.name + ".tmp")
@@ -61,6 +62,7 @@ def build_token_cache(
         "chunks_sha256": chunks_sha256(chunks_path),
         "chunks": len(rows),
         "total_tokens": sum(len(row["tokens"]) for row in rows),
+        "text_field": text_field,
         "tokenizer": TOKENIZER,
         "jieba_version": version("jieba"),
         "rank_bm25_version": version("rank-bm25"),
@@ -71,26 +73,31 @@ def build_token_cache(
     return manifest
 
 
-def _cache_mismatch(chunks_path: Path, manifest: Mapping) -> str | None:
+def _cache_mismatch(chunks_path: Path, manifest: Mapping, text_field: str = "text") -> str | None:
     """返回缓存失效原因；全部匹配则返回 None。"""
     expected = {
         "chunks_sha256": chunks_sha256(chunks_path),
+        "text_field": text_field,
         "tokenizer": TOKENIZER,
         "jieba_version": version("jieba"),
         "rank_bm25_version": version("rank-bm25"),
     }
     for key, value in expected.items():
-        if manifest.get(key) != value:
-            return f"{key} mismatch (cache={manifest.get(key)!r}, current={value!r})"
+        cached = manifest.get(key, "text" if key == "text_field" else None)
+        if cached != value:
+            return f"{key} mismatch (cache={cached!r}, current={value!r})"
     return None
 
 
 class BM25Index:
     """内存 BM25 索引；tokens 来自本地缓存，查询时才切 query。"""
 
-    def __init__(self, chunks: list[dict], tokens: list[list[str]]) -> None:
+    def __init__(self, chunks: list[dict], tokens: list[list[str]], *,
+                 text_field: str = "text", source: str = "bm25") -> None:
         self.chunks = chunks
         self.tokens = tokens
+        self.text_field = text_field
+        self.source = source
         self._bm25 = BM25Okapi(tokens)
 
     def search(self, query: str, k: int = 10) -> list[dict]:
@@ -103,14 +110,16 @@ class BM25Index:
             if score <= 0:
                 break
             row = self.chunks[i]
+            doc_id = row.get("doc_id", "")
             out.append({
                 "chunk_id": row["chunk_id"],
-                "doc_id": row["doc_id"],
+                "doc_id": doc_id,
+                "doc_ids": row.get("doc_ids") or ([doc_id] if doc_id else []),
                 "title": row.get("title", ""),
-                "text": row["text"],
+                "text": row[self.text_field],
                 "score": score,
                 "rank": len(out) + 1,
-                "source": "bm25",
+                "source": self.source,
             })
             if len(out) >= k:
                 break
@@ -121,13 +130,16 @@ def load_index(
     chunks_path: Path = CHUNKS_PATH,
     tokens_path: Path = BM25_TOKENS_PATH,
     manifest_path: Path = BM25_MANIFEST_PATH,
+    *,
+    text_field: str = "text",
+    source: str = "bm25",
 ) -> BM25Index:
     """校验缓存指纹和版本后加载本地 tokens 构建 BM25Index；失效则抛 BM25CacheError。"""
     if not manifest_path.exists() or not tokens_path.exists():
         raise BM25CacheError(
             "BM25 缓存不存在；先运行：uv run python -m scripts.build_bm25_tokens")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    reason = _cache_mismatch(chunks_path, manifest)
+    reason = _cache_mismatch(chunks_path, manifest, text_field)
     if reason:
         raise BM25CacheError(
             f"BM25 缓存已过期（{reason}）；重新运行：uv run python -m scripts.build_bm25_tokens")
@@ -138,4 +150,5 @@ def load_index(
     if len(rows) != len(chunks) or any(row["chunk_id"] != chunk["chunk_id"]
                                       for row, chunk in zip(rows, chunks)):
         raise BM25CacheError("BM25 缓存与 chunks 未对齐；重新运行：uv run python -m scripts.build_bm25_tokens")
-    return BM25Index(chunks, [row["tokens"] for row in rows])
+    return BM25Index(chunks, [row["tokens"] for row in rows],
+                     text_field=text_field, source=source)

@@ -17,12 +17,12 @@
 |---|---|
 | `accuracy`（可答 acc） | 可答题中 judge 判正确的比例 |
 | `abstain_accuracy` | 弃答题中正确弃答的比例 |
-| `evidence_recall@1/@3/@5` | gold `evidence` 是否进入最终 top-k 上下文（空白归一化 + 前 12 字兜底） |
+| `evidence_recall@1/@3/@5` | gold `evidence` 是否进入最终 top-k 上下文（空白归一化 + 前 12 字兜底）；RAPTOR 摘要节点按覆盖 gold 文档算命中 |
 | `doc@1` | 第一个命中是否来自 gold 文档 |
 | `doc_recall@1/@3/@5` | 任一 gold 文档是否进入 top-k |
 | `doc_all@5` | 所有 gold 文档是否都在前 5 |
-| `mrr@10` | gold evidence 第一次出现排名的倒数 |
-| `ndcg@10` | 二值 evidence 相关性下的 nDCG |
+| `mrr@10` | gold evidence（或覆盖 gold 文档的 RAPTOR 摘要）第一次出现排名的倒数 |
+| `ndcg@10` | 二值相关性下的 nDCG |
 | `cost_usd` | `tokens_in×$0.15/M + tokens_out×$0.60/M`（embedding/rerank 免费记 0） |
 | `usd_cold_per_query` | 平均单题成本（当前无 LLM 缓存） |
 | `p50_ms` / `p95_ms` | 单题端到端延迟分位数 |
@@ -31,6 +31,8 @@
 - `N/A` 表示无对应 gold 或未 judge，**不是 0 分**
 - 比例指标带 Wilson 95% CI（`accuracy_ci`、`abstain_accuracy_ci`、`evidence_recall@1_ci`）
 - 失败题（`error`）从所有分母剔除；judge 失败记 `judge_error` 且 `correct=None`，不进可答分母
+- RAPTOR 摘要节点（`chunk_id` 以 `raptor:` 开头）按「覆盖 gold 文档」算相关；叶子仍按 evidence 匹配
+- 可评测 rung：`r0_dense`–`r8_agentic` 与 `adaptive`；adaptive 记录实际路由 `routed_rung` 与 `route_reason`
 
 ## Judge（`src/ohmyrags/eval/judge.py`）
 
@@ -45,7 +47,7 @@
 ```bash
 uv run python -m scripts.run_eval \
   --queries eval/queries/auto50.jsonl \
-  --rungs r0_dense,r1_hybrid,r2_rerank,r3_hyde,r4_multiquery \
+  --rungs r0_dense,r1_hybrid,r2_rerank,r3_hyde,r4_multiquery,r5_contextual,r6_raptor,r7_crag,r8_agentic,adaptive \
   --workers 2
 ```
 
@@ -62,4 +64,5 @@ uv run python -m scripts.run_eval \
 - `auto50` 太简单，可能所有 rung 高分；不能据此下能力结论
 - 无 LLM 缓存，全量重复跑会重复调用 API；开发阶段用 `--limit` 控制
 - 样本小；judge 单模型、未校准；错误信息只做基础脱敏
-- 当前只实现 r0–r4；r5/r6 需要先建 contextual / RAPTOR 索引
+- r5 / r6 需要先构建 contextual / RAPTOR 索引，见 [`contextual.md`](contextual.md) 与 [`raptor.md`](raptor.md)
+- RAPTOR 摘要不含原始 evidence，按 gold 文档覆盖判定命中；这和叶子 evidence 指标口径不同
