@@ -5,6 +5,13 @@ from __future__ import annotations
 import re
 import time
 
+from ..config import (
+    MULTI_QUERY_COUNT,
+    MULTI_QUERY_RRF_TOP_N,
+    RERANK_TOP_N,
+    RETRIEVE_TOP_K,
+    RRF_TOP_N,
+)
 from .context import count_tokens
 from .fusion import fuse_rrf as rrf_fuse
 from .generate import generate_answer, invoke_text, message_usage
@@ -17,10 +24,10 @@ HYDE_PROMPT = """请写一段 150–250 字、维基百科风格的中文段落�
 问题：{question}
 """
 
-MULTI_QUERY_PROMPT = """把下面的问题改写成 3 个语义相同但措辞不同的中文检索查询。
+MULTI_QUERY_PROMPT = f"""把下面的问题改写成 {MULTI_QUERY_COUNT} 个语义相同但措辞不同的中文检索查询。
 每行一个，不要编号，不要解释。
 
-问题：{question}
+问题：{{question}}
 """
 
 
@@ -64,30 +71,30 @@ def _merge_usage(a: dict | None, b: dict | None) -> dict:
 
 
 def retrieve_dense(state: dict, services: RAGServices) -> None:
-    """dense 检索 k=10，写入 candidates。"""
-    hits = services.dense.search(_query(state), k=10)
+    """dense 检索 k=RETRIEVE_TOP_K，写入 candidates。"""
+    hits = services.dense.search(_query(state), k=RETRIEVE_TOP_K)
     state["candidates"] = hits
     _trace(state, "retrieve_dense", f"{len(hits)} hits")
 
 
 def retrieve_hybrid(state: dict, services: RAGServices) -> None:
-    """BM25 + dense 各取 k=10，分别写入 dense_hits / bm25_hits。"""
+    """BM25 + dense 各取 k=RETRIEVE_TOP_K，分别写入 dense_hits / bm25_hits。"""
     query = _query(state)
-    dense = services.dense.search(query, k=10)
-    bm25 = services.bm25.search(query, k=10)
+    dense = services.dense.search(query, k=RETRIEVE_TOP_K)
+    bm25 = services.bm25.search(query, k=RETRIEVE_TOP_K)
     state["dense_hits"] = dense
     state["bm25_hits"] = bm25
     _trace(state, "retrieve_hybrid", f"dense={len(dense)} bm25={len(bm25)}")
 
 
 def retrieve_multi(state: dict, services: RAGServices) -> None:
-    """对每个查询做 hybrid 检索并各自 RRF top10，结果存 multi_hits。"""
+    """对每个查询做 hybrid 检索并各自 RRF top-k，结果存 multi_hits。"""
     variants = state.get("query_variants") or [state["question"]]
     multi: list[list[dict]] = []
     for query in variants:
-        dense = services.dense.search(query, k=10)
-        bm25 = services.bm25.search(query, k=10)
-        multi.append(rrf_fuse(dense, bm25, top_n=10))
+        dense = services.dense.search(query, k=RETRIEVE_TOP_K)
+        bm25 = services.bm25.search(query, k=RETRIEVE_TOP_K)
+        multi.append(rrf_fuse(dense, bm25, top_n=MULTI_QUERY_RRF_TOP_N))
     state["multi_hits"] = multi
     _trace(state, "retrieve_multi", f"{len(multi)} queries")
 
@@ -96,21 +103,21 @@ def fuse_rrf(state: dict, services: RAGServices) -> None:
     """融合多路结果：优先 multi_hits，否则 dense_hits + bm25_hits。"""
     multi = state.get("multi_hits") or []
     if multi:
-        hits = rrf_fuse(*multi, top_n=20)
+        hits = rrf_fuse(*multi, top_n=RRF_TOP_N)
     else:
-        hits = rrf_fuse(state.get("dense_hits") or [], state.get("bm25_hits") or [], top_n=20)
+        hits = rrf_fuse(state.get("dense_hits") or [], state.get("bm25_hits") or [], top_n=RRF_TOP_N)
     state["candidates"] = hits
     _trace(state, "fuse_rrf", f"{len(hits)} fused")
 
 
 def rerank(state: dict, services: RAGServices) -> None:
-    """用原始问题对 candidates 精排 top5（空候选不调 API）。"""
+    """用原始问题对 candidates 精排 top-k（空候选不调 API）。"""
     candidates = state.get("candidates") or []
     if not candidates:
         state["candidates"] = []
         _trace(state, "rerank", "0 candidates")
         return
-    hits = services.rerank(state["question"], candidates, top_n=5)
+    hits = services.rerank(state["question"], candidates, top_n=RERANK_TOP_N)
     state["candidates"] = hits
     _trace(state, "rerank", f"top {len(hits)}")
 
@@ -126,11 +133,11 @@ def hyde(state: dict, services: RAGServices) -> None:
 
 
 def rewrite_multi_query(state: dict, services: RAGServices) -> None:
-    """改写为 3 个查询，并把原始问题放首位（最多 4 个查询）。"""
+    """改写为 MULTI_QUERY_COUNT 个查询，并把原始问题放首位。"""
     prompt = MULTI_QUERY_PROMPT.format(question=state["question"])
     message = invoke_text(prompt, model=services.model)
     text = str(getattr(message, "content", "") or "")
-    state["query_variants"] = [state["question"]] + parse_queries(text, 3)
+    state["query_variants"] = [state["question"]] + parse_queries(text, MULTI_QUERY_COUNT)
     state["usage"] = _merge_usage(state.get("usage"), message_usage(message, prompt, text))
     _trace(state, "rewrite_multi_query", f"{len(state['query_variants'])} variants")
 

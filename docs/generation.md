@@ -46,6 +46,7 @@ answer + citations + kept hits + usage + latency + trajectory
 - `CHAT_MODEL=opencode_go/deepseek-v4.1-flash`（默认）
 - `CHAT_MAX_OUTPUT_TOKENS=1024`、`CHAT_TIMEOUT_SECONDS=90`、`CHAT_MAX_RETRIES=2`
 - `TOP_K=5`、`MAX_CONTEXT_TOKENS=4000`
+- 检索/融合深度：`RETRIEVE_TOP_K=10`、`RRF_K=60`、`RRF_TOP_N=20`、`MULTI_QUERY_COUNT=3`、`MULTI_QUERY_RRF_TOP_N=10`、`RERANK_TOP_N=5`（均在 `config.py`）
 - 需要 `OPENCODE_GO_API_KEY`；`build_chat_model()` 注入 `x-opencode-session` 路由头
 
 ## 行为
