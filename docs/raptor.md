@@ -18,7 +18,7 @@ RAPTOR 把叶子 chunk 的嵌入向量聚类，逐簇生成摘要；再用摘要
 
 ## 检索与评测口径
 
-r6 计划：`retrieve_raptor → rerank → generate`。
+r6 计划：`retrieve_raptor → fuse_rrf → rerank → generate`。
 
 - 叶子：基础 dense 索引（`source="raptor_leaf"`）
 - 摘要：`raptor` collection（`source="raptor"`）
@@ -51,7 +51,7 @@ uv run python -m scripts.ask "问题" --rung r6_raptor
 ## 本次 smoke（2026-12-24）
 
 - 临时目录 8 个 chunk、`--per-cluster 4 --levels 2`：生成 3 个摘要节点（2 个一级 + 1 个二级），摘要与 Chroma collection 写入成功（0.66s）
-- 用临时索引跑 r6：`retrieve_raptor → rerank → generate`，正常返回回答，无异常
+- 用临时索引跑 r6：叶子和摘要经融合、重排后正常返回回答
 - 全量 4,736 叶子尚未在本机跑完，正式使用前执行 `uv run python -m scripts.build_raptor`
 
 ## 代码与测试

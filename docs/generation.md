@@ -10,7 +10,7 @@
 问题 + rung（或 adaptive）
   ↓
 按 RUNGS[rung] 顺序执行节点（retrieve / fuse / rerank / hyde / multi-query /
-contextual / raptor / grade / agentic / verify / generate）
+contextual / raptor / grade / retrieve_agentic / verify / generate）
   ↓
 build_context(hits, top_k=5, budget=4000)   # 固定 top-5 / 4000 token
   ↓
@@ -31,9 +31,9 @@ answer + citations + kept hits + usage + latency + trajectory
 | `r3_hyde` | `hyde → retrieve_hybrid → fuse_rrf → rerank → generate` |
 | `r4_multiquery` | `rewrite_multi_query → retrieve_multi → fuse_rrf → rerank → generate` |
 | `r5_contextual` | `retrieve_contextual → fuse_rrf → rerank → generate` |
-| `r6_raptor` | `retrieve_raptor → rerank → generate` |
+| `r6_raptor` | `retrieve_raptor → fuse_rrf → rerank → generate` |
 | `r7_crag` | `retrieve_hybrid → fuse_rrf → rerank → grade → generate` |
-| `r8_agentic` | `agentic → verify → generate` |
+| `r8_agentic` | `retrieve_agentic → rerank → verify → generate` |
 | `adaptive` | 按题型/长度规则选择上面一档，再执行它的 plan |
 
 adaptive 规则（`rungs.adaptive_plan`）：
@@ -79,9 +79,9 @@ adaptive 规则（`rungs.adaptive_plan`）：
 - `retrieve_multi`：每个查询做 hybrid 检索并各自 RRF top10，再交给 `fuse_rrf` 汇总 top20
 - `rerank`：始终使用原始问题对 candidates 精排 top5；空候选不调 API
 - `retrieve_contextual`：在 contextual dense/BM25 上各取 top-10，再 RRF + rerank
-- `retrieve_raptor`：基础 dense 叶子 + RAPTOR 摘要 dense 各取 top-10，RRF 后 rerank
+- `retrieve_raptor`：基础 dense 叶子 + RAPTOR 摘要 dense 各取 top-10，交给共享 `fuse_rrf`；没有摘要命中时保留叶子排名
 - `grade`（r7）：LLM 判断候选片段相关性并过滤；`verdict="incorrect"` 时改写一次查询重新 hybrid + rerank（最多一次重试），无候选则生成阶段直接「无法回答」
-- `agentic`（r8）：先用原问题做一次 hybrid 基线检索，再最多 4 步 LLM 选择 `SEARCH:` 或 `FINAL:`；每步检索结果去重收集，最后用原问题 rerank 选 top-5
+- `retrieve_agentic`（r8）：先用原问题做一次 hybrid 基线检索，再最多 4 步由 LLM 选择 `SEARCH:` 或 `FINAL:`；去重收集候选，再交给共享 `rerank` 用原问题选 top-5
 - `verify`（r8）：过滤空文本候选，无有效候选时生成阶段直接「无法回答」
 - `generate`：无可用上下文直接返回「无法回答」；保存实际进入上下文的 `hits`
 - 异常包装为 `GenerationError` 并对 key 脱敏

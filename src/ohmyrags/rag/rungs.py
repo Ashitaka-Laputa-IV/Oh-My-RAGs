@@ -11,9 +11,9 @@ RUNGS: dict[str, list[str]] = {
         "rewrite_multi_query", "retrieve_multi", "fuse_rrf", "rerank", "generate",
     ],
     "r5_contextual": ["retrieve_contextual", "fuse_rrf", "rerank", "generate"],
-    "r6_raptor": ["retrieve_raptor", "rerank", "generate"],
+    "r6_raptor": ["retrieve_raptor", "fuse_rrf", "rerank", "generate"],
     "r7_crag": ["retrieve_hybrid", "fuse_rrf", "rerank", "grade", "generate"],
-    "r8_agentic": ["agentic", "verify", "generate"],
+    "r8_agentic": ["retrieve_agentic", "rerank", "verify", "generate"],
 }
 
 ADAPTIVE = "adaptive"

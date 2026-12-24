@@ -118,11 +118,24 @@ def _merge_usage(a: dict | None, b: dict | None) -> dict:
     }
 
 
+def _ask(state: dict, services: RAGServices, prompt: str) -> str:
+    """调用节点提示词，并把用量计入本题。"""
+    message = invoke_text(prompt, model=services.model)
+    text = str(getattr(message, "content", "") or "")
+    state["usage"] = _merge_usage(state["usage"], message_usage(message, prompt, text))
+    return text
+
+
 def _hybrid_hits(services: RAGServices, query: str) -> tuple[list[dict], list[dict]]:
     """对单个查询做 dense + BM25 检索，各取 RETRIEVE_TOP_K。"""
     dense = services.dense.search(query, k=RETRIEVE_TOP_K)
     bm25 = services.bm25.search(query, k=RETRIEVE_TOP_K)
     return dense, bm25
+
+
+def _search_hybrid(services: RAGServices, query: str, *, top_n: int) -> list[dict]:
+    """检索并融合单个查询，供需要在节点内部多次检索的策略复用。"""
+    return rrf_fuse(*_hybrid_hits(services, query), top_n=top_n)
 
 
 # ---------------------------------------------------------------- 节点函数
@@ -136,51 +149,48 @@ def retrieve_dense(state: dict, services: RAGServices) -> None:
 
 
 def retrieve_hybrid(state: dict, services: RAGServices) -> None:
-    """BM25 + dense 各取 k=RETRIEVE_TOP_K，分别写入 dense_hits / bm25_hits。"""
+    """把基础 dense 和 BM25 排名交给融合节点。"""
     dense, bm25 = _hybrid_hits(services, _query(state))
-    state["dense_hits"] = dense
-    state["bm25_hits"] = bm25
+    state["ranked_lists"] = [dense, bm25]
     _trace(state, "retrieve_hybrid", f"dense={len(dense)} bm25={len(bm25)}")
 
 
 def retrieve_contextual(state: dict, services: RAGServices) -> None:
-    """在 contextual 索引上做 BM25 + dense 检索，写入 dense_hits / bm25_hits。"""
+    """把 contextual dense 和 BM25 排名交给融合节点。"""
     query = _query(state)
     dense = services.contextual_dense.search(query, k=RETRIEVE_TOP_K, source="dense_contextual")
     bm25 = services.contextual_bm25.search(query, k=RETRIEVE_TOP_K)
-    state["dense_hits"] = dense
-    state["bm25_hits"] = bm25
+    state["ranked_lists"] = [dense, bm25]
     _trace(state, "retrieve_contextual", f"dense={len(dense)} bm25={len(bm25)}")
 
 
 def retrieve_multi(state: dict, services: RAGServices) -> None:
-    """对每个查询做 hybrid 检索并各自 RRF top-k，结果存 multi_hits。"""
+    """对每个查询做 hybrid 检索和路内融合，再交给融合节点汇总。"""
     variants = state.get("query_variants") or [state["question"]]
-    multi: list[list[dict]] = []
-    for query in variants:
-        dense, bm25 = _hybrid_hits(services, query)
-        multi.append(rrf_fuse(dense, bm25, top_n=MULTI_QUERY_RRF_TOP_N))
-    state["multi_hits"] = multi
+    multi = [_search_hybrid(services, query, top_n=MULTI_QUERY_RRF_TOP_N) for query in variants]
+    state["ranked_lists"] = multi
     _trace(state, "retrieve_multi", f"{len(multi)} queries")
 
 
 def retrieve_raptor(state: dict, services: RAGServices) -> None:
-    """RAPTOR 折叠树检索：叶子 dense + 摘要节点 dense 融合，写入 candidates。"""
+    """查找叶子和摘要，有摘要时交给融合节点，否则保留原叶子排名。"""
     query = _query(state)
     leaves = services.dense.search(query, k=RETRIEVE_TOP_K, source="raptor_leaf")
     summaries = services.raptor.search(query, k=RETRIEVE_TOP_K, source="raptor")
-    hits = rrf_fuse(leaves, summaries, top_n=RRF_TOP_N) if summaries else leaves
-    state["candidates"] = hits
+    if summaries:
+        state["ranked_lists"] = [leaves, summaries]
+    else:
+        state["candidates"] = leaves
     _trace(state, "retrieve_raptor", f"{len(leaves)} leaves + {len(summaries)} summaries")
 
 
 def fuse_rrf(state: dict, services: RAGServices) -> None:
-    """融合多路结果：优先 multi_hits，否则 dense_hits + bm25_hits。"""
-    multi = state.get("multi_hits") or []
-    if multi:
-        hits = rrf_fuse(*multi, top_n=RRF_TOP_N)
-    else:
-        hits = rrf_fuse(state.get("dense_hits") or [], state.get("bm25_hits") or [], top_n=RRF_TOP_N)
+    """融合检索节点提交的排名；无待融合列表时保留现有候选。"""
+    ranked_lists = state.pop("ranked_lists", [])
+    if not ranked_lists:
+        _trace(state, "fuse_rrf", "no lists to fuse")
+        return
+    hits = rrf_fuse(*ranked_lists, top_n=RRF_TOP_N)
     state["candidates"] = hits
     _trace(state, "fuse_rrf", f"{len(hits)} fused")
 
@@ -200,20 +210,16 @@ def rerank(state: dict, services: RAGServices) -> None:
 def hyde(state: dict, services: RAGServices) -> None:
     """生成假设答案作为检索查询。"""
     prompt = HYDE_PROMPT.format(question=state["question"])
-    message = invoke_text(prompt, model=services.model)
-    text = str(getattr(message, "content", "") or "").strip() or state["question"]
+    text = _ask(state, services, prompt).strip() or state["question"]
     state["query_variants"] = [text]
-    state["usage"] = _merge_usage(state.get("usage"), message_usage(message, prompt, text))
     _trace(state, "hyde", f"{len(text)} chars")
 
 
 def rewrite_multi_query(state: dict, services: RAGServices) -> None:
     """改写为 MULTI_QUERY_COUNT 个查询，并把原始问题放首位。"""
     prompt = MULTI_QUERY_PROMPT.format(question=state["question"])
-    message = invoke_text(prompt, model=services.model)
-    text = str(getattr(message, "content", "") or "")
+    text = _ask(state, services, prompt)
     state["query_variants"] = [state["question"]] + parse_queries(text, MULTI_QUERY_COUNT)
-    state["usage"] = _merge_usage(state.get("usage"), message_usage(message, prompt, text))
     _trace(state, "rewrite_multi_query", f"{len(state['query_variants'])} variants")
 
 
@@ -231,22 +237,17 @@ def grade(state: dict, services: RAGServices) -> None:
         for index, hit in enumerate(hits, start=1)
     )
     prompt = GRADE_PROMPT.format(question=state["question"], chunks=chunks)
-    message = invoke_text(prompt, model=services.model)
-    text = str(getattr(message, "content", "") or "")
-    state["usage"] = _merge_usage(state.get("usage"), message_usage(message, prompt, text))
+    text = _ask(state, services, prompt)
     relevant, verdict = parse_grade(text, len(hits))
     state["grade"] = verdict
 
     retries = int(state.get("retries", 0))
     if verdict == "incorrect" and retries < CRAG_MAX_RETRIES:
         rewrite_prompt = REWRITE_PROMPT.format(question=state["question"])
-        rewrite_message = invoke_text(rewrite_prompt, model=services.model)
-        rewrite_text = str(getattr(rewrite_message, "content", "") or "").strip()
-        state["usage"] = _merge_usage(
-            state.get("usage"), message_usage(rewrite_message, rewrite_prompt, rewrite_text))
+        rewrite_text = _ask(state, services, rewrite_prompt).strip()
         query = rewrite_text or state["question"]
-        dense, bm25 = _hybrid_hits(services, query)
-        new_hits = services.rerank(query, rrf_fuse(dense, bm25, top_n=RRF_TOP_N), top_n=RERANK_TOP_N)
+        retry_hits = _search_hybrid(services, query, top_n=RRF_TOP_N)
+        new_hits = services.rerank(query, retry_hits, top_n=RERANK_TOP_N) if retry_hits else []
         state["candidates"] = new_hits or hits
         state["retries"] = retries + 1
         _trace(state, "grade", f"{verdict} -> rewrite")
@@ -256,42 +257,32 @@ def grade(state: dict, services: RAGServices) -> None:
     _trace(state, "grade", verdict)
 
 
-def agentic(state: dict, services: RAGServices) -> None:
-    """Agentic ReAct：基线检索后最多 AGENTIC_MAX_STEPS 步 SEARCH → OBSERVATION。"""
+def retrieve_agentic(state: dict, services: RAGServices) -> None:
+    """基线检索后最多执行 AGENTIC_MAX_STEPS 轮搜索，收集去重候选。"""
     question = state["question"]
     collected: dict[str, dict] = {}
-    dense, bm25 = _hybrid_hits(services, question)
-    for hit in rrf_fuse(dense, bm25, top_n=TOP_K):
+    for hit in _search_hybrid(services, question, top_n=TOP_K):
         collected.setdefault(hit["chunk_id"], hit)
 
     history: list[str] = []
     steps = 0
     for _ in range(AGENTIC_MAX_STEPS):
         prompt = AGENTIC_PROMPT.format(question=question, history="\n".join(history) or "(无)")
-        message = invoke_text(prompt, model=services.model)
-        text = str(getattr(message, "content", "") or "").strip()
-        state["usage"] = _merge_usage(state.get("usage"), message_usage(message, prompt, text))
+        text = _ask(state, services, prompt).strip()
         if "FINAL:" in text:
             break
-        if "SEARCH:" in text:
-            query = text.split("SEARCH:", 1)[1].strip().splitlines()[0].strip()
-        else:
-            query = text.splitlines()[0].strip() if text else ""
+        query = text.split("SEARCH:", 1)[-1].strip().partition("\n")[0].strip()
         if not query:
             break
         steps += 1
-        dense, bm25 = _hybrid_hits(services, query)
-        hits = rrf_fuse(dense, bm25, top_n=TOP_K)
+        hits = _search_hybrid(services, query, top_n=TOP_K)
         for hit in hits:
             collected.setdefault(hit["chunk_id"], hit)
         history.append(
             f"SEARCH: {query}\nOBSERVATION: " + " ".join(h["text"][:120] for h in hits[:3]))
 
-    candidates = list(collected.values())
-    if candidates:
-        candidates = services.rerank(question, candidates, top_n=RERANK_TOP_N)
-    state["candidates"] = candidates
-    _trace(state, "agentic", f"{len(candidates)} collected, {steps} steps")
+    state["candidates"] = list(collected.values())
+    _trace(state, "retrieve_agentic", f"{len(collected)} collected, {steps} steps")
 
 
 def verify(state: dict, services: RAGServices) -> None:
@@ -325,7 +316,7 @@ NODES = {
     "hyde": hyde,
     "rewrite_multi_query": rewrite_multi_query,
     "grade": grade,
-    "agentic": agentic,
+    "retrieve_agentic": retrieve_agentic,
     "verify": verify,
     "generate": generate,
 }

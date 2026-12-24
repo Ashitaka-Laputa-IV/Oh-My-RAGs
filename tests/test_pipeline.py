@@ -166,10 +166,18 @@ class PipelineTest(unittest.TestCase):
     def test_r6_raptor_fuses_leaves_and_summaries(self) -> None:
         result = run_rung("问题", "r6_raptor", services=self.services)
         nodes = [t["node"] for t in result["trajectory"]]
-        self.assertEqual(nodes, ["retrieve_raptor", "rerank", "generate"])
+        self.assertEqual(nodes, ["retrieve_raptor", "fuse_rrf", "rerank", "generate"])
         self.assertEqual(self.raptor.queries, ["问题"])
         self.assertIn("raptor:L1:0000", [h["chunk_id"] for h in result["candidates"]])
         self.assertEqual(self.rerank_calls[0][0], "问题")
+
+    def test_r6_preserves_dense_order_without_summaries(self) -> None:
+        """没有摘要命中时，融合节点保留叶子原有的排名和分数。"""
+        self.raptor.search = lambda *args, **kwargs: []
+        run_rung("问题", "r6_raptor", services=self.services)
+        _, leaves, _ = self.rerank_calls[0]
+        self.assertEqual([h["chunk_id"] for h in leaves], ["d1:000", "d2:000"])
+        self.assertEqual([h["score"] for h in leaves], [0.5, 0.5])
 
     def test_r7_crag_filters_to_relevant_candidates(self) -> None:
         result = run_rung("问题", "r7_crag", services=self.services)
@@ -192,10 +200,18 @@ class PipelineTest(unittest.TestCase):
         self.model.agentic_responses = ["SEARCH: 第一轮", "FINAL: 足够"]
         result = run_rung("问题", "r8_agentic", services=self.services)
         nodes = [t["node"] for t in result["trajectory"]]
-        self.assertEqual(nodes, ["agentic", "verify", "generate"])
+        self.assertEqual(nodes, ["retrieve_agentic", "rerank", "verify", "generate"])
         self.assertEqual(self.dense.queries, ["问题", "第一轮"])
         self.assertEqual(result["usage"]["llm_calls"], 3)
         self.assertEqual(self.rerank_calls[0][0], "问题")
+
+    def test_r8_stops_on_empty_search(self) -> None:
+        """空搜索指令结束循环，仍统一重排基线候选。"""
+        self.model.agentic_responses = ["SEARCH:"]
+        result = run_rung("问题", "r8_agentic", services=self.services)
+        self.assertEqual(self.dense.queries, ["问题"])
+        self.assertEqual(len(self.rerank_calls), 1)
+        self.assertFalse(result["abstained"])
 
     def test_adaptive_routes_to_rung(self) -> None:
         result = run_rung("问题", "adaptive", qtype="global", services=self.services)

@@ -14,7 +14,8 @@ result dict
 ```
 
 - **rung 是一行计划表**：`src/ohmyrags/rag/rungs.py`
-- `pipeline.py` 里直接实现节点函数与 `NODES` 映射；线性顺序执行，没有图框架、条件路由节点或 cursor 维护
+- `pipeline.py` 里的节点通过同一套字段交接：多路检索写 `ranked_lists`，共享 `fuse_rrf` 把它合成 `candidates`；只产生一份候选的检索可以直接写 `candidates`。之后的重排、筛选和生成都读取 `candidates`。
+- 计划表显式列出全局融合、最终重排和生成。多查询的路内融合、CRAG 的条件重查、Agentic 的逐轮搜索留在各自节点内部。
 - `RAGServices` 懒加载并复用基础/contextual/RAPTOR 的 `DenseIndex` 与 BM25、`ChatLiteLLM`、rerank，支持测试注入 fake
 - `pipeline.run_rung(question, rung, qtype=...)` 返回统一结果：
 
@@ -41,9 +42,9 @@ result dict
 | `r3_hyde` | `hyde → retrieve_hybrid → fuse_rrf → rerank → generate` | 假设答案检索，原问题 rerank |
 | `r4_multiquery` | `rewrite_multi_query → retrieve_multi → fuse_rrf → rerank → generate` | 原问题 + 3 改写 |
 | `r5_contextual` | `retrieve_contextual → fuse_rrf → rerank → generate` | 索引侧定位前缀（独立 BM25 + dense） |
-| `r6_raptor` | `retrieve_raptor → rerank → generate` | 叶子 dense + 摘要树折叠检索 |
+| `r6_raptor` | `retrieve_raptor → fuse_rrf → rerank → generate` | 叶子 dense + 摘要树折叠检索 |
 | `r7_crag` | `retrieve_hybrid → fuse_rrf → rerank → grade → generate` | 相关性过滤 + 改写重查一次 |
-| `r8_agentic` | `agentic → verify → generate` | 最多 4 步 `SEARCH → OBSERVATION` |
+| `r8_agentic` | `retrieve_agentic → rerank → verify → generate` | 最多 4 步 `SEARCH → OBSERVATION` |
 | `adaptive` | 规则选上面一档 | 按 qtype/问题长度路由 |
 
 ## 检索组件
