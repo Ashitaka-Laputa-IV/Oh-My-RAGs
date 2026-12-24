@@ -35,7 +35,7 @@ fuse_rrf(*hit_lists: list[dict], k: int = 60, top_n: int = 20) -> list[dict]
 
 ## 代码与测试
 
-- `src/ohmyrags/rag/fusion.py`：`fuse_rrf`、`RRF_K=60`、`RRF_TOP_N=20`
+- `src/ohmyrags/rag/fusion.py`：`fuse_rrf`（默认 `k=RRF_K=60`、`top_n=RRF_TOP_N=20` 来自 `config.py`）
 - `tests/test_fusion.py`：6 个离线测试，覆盖两路融合与分数、重复 id 累加、payload/输入不可变、`top_n`/空输入、单路与 `k` 参数、路内去重与缺 id、非法 `k`
 
 ```bash

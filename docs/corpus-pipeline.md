@@ -2,7 +2,7 @@
 
 移植自 `baby-rag-history`：下载快照 → 清洗/筛选/五主题分类 → 长句切分 → 512-token chunk。
 
-各脚本参数与用法见 [`scripts.md`](scripts.md)；数据文件与字段设计见 [`data-structure.md`](data-structure.md)；切块策略见 [`chunking-strategy.md`](chunking-strategy.md)；评测题库见 [`eval-queries.md`](eval-queries.md)；BM25 切词缓存见 [`bm25.md`](bm25.md)；dense 向量索引见 [`embeddings.md`](embeddings.md)；rerank 组件见 [`rerank.md`](rerank.md)；RRF 融合见 [`fusion.md`](fusion.md)；生成层见 [`generation.md`](generation.md)。
+各脚本参数与用法见 [`scripts.md`](scripts.md)；数据文件与字段设计见 [`data-structure.md`](data-structure.md)；切块策略见 [`chunking-strategy.md`](chunking-strategy.md)；评测题库见 [`eval-queries.md`](eval-queries.md)；BM25 切词缓存见 [`bm25.md`](bm25.md)；dense 向量索引见 [`embeddings.md`](embeddings.md)；rerank 组件见 [`rerank.md`](rerank.md)；RRF 融合见 [`fusion.md`](fusion.md)；生成层与流水线见 [`generation.md`](generation.md)；整体设计见 [`design.md`](design.md)；不使用 LangGraph 的原因见 [`why-no-langgraph.md`](why-no-langgraph.md)；评测协议见 [`evaluation.md`](evaluation.md)。
 
 ## 使用
 

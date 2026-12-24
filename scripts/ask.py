@@ -1,6 +1,6 @@
-"""单题问答 CLI（P1 支持 r0_dense）。
+"""单题问答 CLI（支持 r0–r4）。
 
-    uv run python -m scripts.ask "增禄的父亲咸成曾任什么官职？" --rung r0_dense
+    uv run python -m scripts.ask "增禄的父亲咸成曾任什么官职？" --rung r2_rerank
 """
 
 from __future__ import annotations

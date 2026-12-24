@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-RRF_K = 60
-RRF_TOP_N = 20
+from ..config import RRF_K, RRF_TOP_N
 
 
 def fuse_rrf(*hit_lists: list[dict], k: int = RRF_K, top_n: int = RRF_TOP_N) -> list[dict]:
