@@ -142,19 +142,74 @@ uv run python -m scripts.build_dense_index --rebuild
 
 需要 `.env` 中的 `SILICONFLOW_API_KEY`；详细存储、校验、查询方式见 [`embeddings.md`](embeddings.md)。
 
+## `scripts.build_contextual`
+
+生成 Contextual Retrieval 的 chunk 定位前缀并（可选）构建独立的 contextual BM25 与 dense 索引。已有 `chunk_id` 会跳过，支持文件级断点续跑。
+
+```bash
+uv run python -m scripts.build_contextual --limit 20 --out data/contextual-smoke.jsonl
+uv run python -m scripts.build_contextual --index
+uv run python -m scripts.build_contextual --index --rebuild
+```
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `--chunks` | `data/chunks.jsonl` | 输入 chunk 文件 |
+| `--corpus` | `data/corpus.jsonl` | 提供整篇文档上下文 |
+| `--out` | `data/contextual.jsonl` | 前缀记录输出路径 |
+| `--workers` | `2` | LLM 并发数 |
+| `--limit` | `0` | 只处理前 N 个 chunk（0 为全量） |
+| `--index` | 关闭 | 同时构建 contextual BM25 与 dense 索引 |
+| `--rebuild` | 关闭 | 重建 contextual collection |
+| `--bm25-dir` | `data/bm25-contextual` | contextual BM25 缓存目录 |
+| `--chroma-dir` | `data/chroma` | Chroma 持久化目录 |
+| `--manifest` | `data/manifest-contextual.json` | contextual dense manifest |
+| `--collection` | `chunks_contextual` | contextual collection 名 |
+| `--batch` | `32` | 写入 Chroma 的批大小 |
+
+详见 [`contextual.md`](contextual.md)。
+
+## `scripts.build_raptor`
+
+聚类叶子嵌入并递归生成 RAPTOR 摘要节点，写出 `data/raptor.jsonl` 并构建 `raptor` Chroma collection。相同 `child_ids` 的已有节点会复用摘要。
+
+```bash
+uv run python -m scripts.build_raptor
+uv run python -m scripts.build_raptor --limit 20 --per-cluster 5 --levels 1 --out data/raptor-smoke.jsonl --no-index
+```
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `--chunks` | `data/chunks.jsonl` | 输入 chunk 文件 |
+| `--out` | `data/raptor.jsonl` | 摘要节点输出路径 |
+| `--per-cluster` | `9` | 每个摘要簇约包含的节点数 |
+| `--levels` | `2` | 摘要树层数 |
+| `--workers` | `2` | 摘要 LLM 并发数 |
+| `--limit` | `0` | 只取前 N 个 chunk（小样本试跑） |
+| `--no-index` | 关闭 | 只写 `raptor.jsonl`，不构建 Chroma |
+| `--rebuild` | 关闭 | 重建 `raptor` collection |
+| `--chroma-dir` | `data/chroma` | Chroma 持久化目录 |
+| `--manifest` | `data/manifest-raptor.json` | 摘要索引 manifest |
+| `--collection` | `raptor` | 摘要 collection 名 |
+| `--batch` | `32` | 写入 Chroma 的批大小 |
+
+需要 `SILICONFLOW_API_KEY`（叶子与摘要嵌入）和 `OPENCODE_GO_API_KEY`（生成摘要）。详见 [`raptor.md`](raptor.md)。
+
 ## `scripts.ask`
 
-单题问答 CLI：支持 r0–r4，通过计划表流水线检索 + 生成，要求引用 `[n]`。
+单题问答 CLI：支持 r0–r8 与 adaptive，通过计划表流水线检索 + 生成，要求引用 `[n]`。
 
 ```bash
 uv run python -m scripts.ask "增禄的父亲咸成曾任什么官职？" --rung r2_rerank
 uv run python -m scripts.ask "增禄的父亲咸成曾任什么官职？" --rung r0_dense --json
+uv run python -m scripts.ask "问题" --rung adaptive --qtype global
 ```
 
 | 参数 | 默认值 | 说明 |
 |---|---|---|
 | `question` | 必填 | 中文问题 |
-| `--rung` | `r0_dense` | `r0_dense` / `r1_hybrid` / `r2_rerank` / `r3_hyde` / `r4_multiquery` |
+| `--rung` | `r0_dense` | `r0_dense` / `r1_hybrid` / `r2_rerank` / `r3_hyde` / `r4_multiquery` / `r5_contextual` / `r6_raptor` / `r7_crag` / `r8_agentic` / `adaptive` |
+| `--qtype` | 空 | 题型提示（`multi` / `global` / `none` 等），供 adaptive 路由 |
 | `--json` | 关闭 | 输出完整 JSON（含 hits/context/usage/latency/trajectory） |
 
 需要 `.env` 中的 `OPENCODE_GO_API_KEY`（ChatLiteLLM OpenCode Go provider）以及 `SILICONFLOW_API_KEY`（dense query embedding / rerank）。详情见 [`generation.md`](generation.md)。
@@ -166,14 +221,14 @@ uv run python -m scripts.ask "增禄的父亲咸成曾任什么官职？" --rung
 ```bash
 uv run python -m scripts.run_eval \
   --queries eval/queries/auto50.jsonl \
-  --rungs r0_dense,r1_hybrid,r2_rerank,r3_hyde,r4_multiquery \
+  --rungs r0_dense,r1_hybrid,r2_rerank,r3_hyde,r4_multiquery,r5_contextual,r6_raptor,r7_crag,r8_agentic,adaptive \
   --workers 2
 ```
 
 | 参数 | 默认值 | 说明 |
 |---|---|---|
 | `--queries` | `eval/queries/auto50.jsonl` | 题库 JSONL |
-| `--rungs` | `all` | `all` 或逗号分隔的 rung 名（当前 r0–r4） |
+| `--rungs` | `all` | `all` 或逗号分隔的 rung 名（r0–r8 与 adaptive） |
 | `--workers` | `2` | 并发数；过高会触发 OpenCode Go 限流 |
 | `--limit` | `0` | 只取前 N 题（smoke） |
 | `--skip-judge` | 关闭 | 跳过 LLM judge，只算检索指标 |

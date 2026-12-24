@@ -70,7 +70,8 @@ def run_eval(
             "should_abstain": query["should_abstain"],
         }
         try:
-            result = run_rung(query["question"], rung, services=services)
+            result = run_rung(
+                query["question"], rung, qtype=query.get("type", ""), services=services)
         except Exception as exc:  # noqa: BLE001
             return _empty_error_record(query, rung, f"{type(exc).__name__}: {exc}")
 
@@ -89,6 +90,8 @@ def run_eval(
         record.update({
             "answer": result.get("answer", ""),
             "abstained": result.get("abstained", False),
+            "routed_rung": result.get("routed_rung", rung),
+            "route_reason": result.get("route_reason", ""),
             "citations": result.get("citations", []),
             "hits": result.get("hits", []),
             "candidates": result.get("candidates", []),

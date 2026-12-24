@@ -7,13 +7,9 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
-import time
-from datetime import datetime, timezone
 from pathlib import Path
 
-from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
 from ohmyrags.config import (
@@ -22,15 +18,11 @@ from ohmyrags.config import (
     DENSE_BATCH_SIZE,
     DENSE_COLLECTION,
     DENSE_MANIFEST_PATH,
-    EMBED_DIMENSION,
 )
 from ohmyrags.rag.dense import (
     DenseIndexError,
-    chunks_sha256,
-    collection_count,
-    collection_space,
-    expected_model,
-    open_chroma,
+    build_dense_collection,
+    collection_manifest_matches,
     read_jsonl,
 )
 from ohmyrags.rag.embeddings import build_embeddings
@@ -38,15 +30,7 @@ from ohmyrags.rag.embeddings import build_embeddings
 
 def manifest_matches(manifest: dict, chunks_path: Path, n_chunks: int) -> bool:
     """检查已有 manifest 是否与当前 chunks、模型和距离配置一致。"""
-    return (
-        manifest.get("chunks_sha256") == chunks_sha256(chunks_path)
-        and manifest.get("chunks") == n_chunks
-        and manifest.get("collection") == DENSE_COLLECTION
-        and manifest.get("model") == expected_model()
-        and manifest.get("embedding_model") == expected_model().split("/", 1)[-1]
-        and manifest.get("dimension") == EMBED_DIMENSION
-        and manifest.get("distance") == "cosine"
-    )
+    return collection_manifest_matches(manifest, chunks_path, n_chunks, DENSE_COLLECTION)
 
 
 def build_index(
@@ -59,71 +43,19 @@ def build_index(
     rebuild: bool = False,
 ) -> dict:
     """建库（或跳过/重建），成功后写 manifest；返回结果 manifest。"""
-    started = time.perf_counter()
     chunks = read_jsonl(chunks_path)
     if not chunks:
         raise DenseIndexError(f"chunks 为空：{chunks_path}")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else None
-
-    embeddings = embeddings or build_embeddings()
-    store = open_chroma(embeddings, chroma_dir)
-    existing = collection_count(store)
-    if not rebuild and manifest is not None and manifest_matches(manifest, chunks_path, len(chunks)):
-        if existing == len(chunks) and collection_space(store) == "cosine":
-            return {"status": "up_to_date", **manifest}
-
-    if not rebuild and existing > 0:
-        raise DenseIndexError(
-            "Chroma collection 已存在但 manifest 缺失或不匹配；"
-            "重建：uv run python -m scripts.build_dense_index --rebuild")
-    if rebuild and existing > 0:
-        store.delete_collection()
-        store = open_chroma(embeddings, chroma_dir)
-
-    probe = embeddings.embed_query("维度检查")
-    if len(probe) != EMBED_DIMENSION:
-        raise DenseIndexError(f"embedding 维度 {len(probe)} != {EMBED_DIMENSION}")
-
-    for start in range(0, len(chunks), batch_size):
-        batch = chunks[start:start + batch_size]
-        docs = [
-            Document(
-                page_content=row["text"],
-                metadata={
-                    "chunk_id": row["chunk_id"],
-                    "doc_id": row["doc_id"],
-                    "title": row.get("title", ""),
-                    "theme": row.get("theme", ""),
-                },
-                id=row["chunk_id"],
-            )
-            for row in batch
-        ]
-        store.add_documents(docs, ids=[row["chunk_id"] for row in batch])
-
-    final_count = collection_count(store)
-    if final_count != len(chunks):
-        raise DenseIndexError(f"写入后数量不匹配：{final_count} != {len(chunks)}")
-    if collection_space(store) != "cosine":
-        raise DenseIndexError(f"collection 距离度量不是 cosine：{collection_space(store)!r}")
-
-    result = {
-        "chunks_sha256": chunks_sha256(chunks_path),
-        "chunks": len(chunks),
-        "collection": DENSE_COLLECTION,
-        "model": expected_model(),
-        "embedding_model": expected_model().split("/", 1)[-1],
-        "dimension": len(probe),
-        "distance": "cosine",
-        "batch_size": batch_size,
-        "elapsed_sec": round(time.perf_counter() - started, 2),
-        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-    }
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = manifest_path.with_name(manifest_path.name + ".tmp")
-    tmp.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(manifest_path)
-    return result
+    return build_dense_collection(
+        chunks,
+        source_path=chunks_path,
+        chroma_dir=chroma_dir,
+        manifest_path=manifest_path,
+        collection=DENSE_COLLECTION,
+        embeddings=embeddings or build_embeddings(),
+        batch_size=batch_size,
+        rebuild=rebuild,
+    )
 
 
 def main() -> int:

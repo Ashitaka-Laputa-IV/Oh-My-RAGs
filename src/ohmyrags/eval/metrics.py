@@ -31,6 +31,13 @@ def _hit_doc_ids(hit: dict) -> set[str]:
     return {hit["doc_id"]} if hit.get("doc_id") else set()
 
 
+def _relevant(hit: dict, evidence: str, gold_docs: set[str]) -> bool:
+    """判断 hit 是否相关：RAPTOR 摘要按覆盖 gold 文档算命中，其余看 evidence。"""
+    if str(hit.get("chunk_id", "")).startswith("raptor:"):
+        return bool(gold_docs & _hit_doc_ids(hit))
+    return evidence_in(hit.get("text", ""), evidence)
+
+
 def retrieval_scores(query: dict, hits: list[dict]) -> dict:
     """计算 evidence 级与 doc 级检索指标；无 gold 的题返回 None。"""
     hits = hits or []
@@ -41,7 +48,7 @@ def retrieval_scores(query: dict, hits: list[dict]) -> dict:
     if evidence:
         evidence_rank = next(
             (rank for rank, h in enumerate(hits, start=1)
-             if evidence_in(h.get("text", ""), evidence)),
+             if _relevant(h, evidence, gold_docs)),
             None,
         )
     doc_rank = None
@@ -73,7 +80,7 @@ def retrieval_scores(query: dict, hits: list[dict]) -> dict:
     if not evidence:
         scores["ndcg@10"] = None
     else:
-        rels = [1 if evidence_in(h.get("text", ""), evidence) else 0 for h in hits[:10]]
+        rels = [1 if _relevant(h, evidence, gold_docs) else 0 for h in hits[:10]]
         dcg = sum(rel / math.log2(i + 2) for i, rel in enumerate(rels))
         ideal = sorted(rels, reverse=True)
         idcg = sum(rel / math.log2(i + 2) for i, rel in enumerate(ideal))

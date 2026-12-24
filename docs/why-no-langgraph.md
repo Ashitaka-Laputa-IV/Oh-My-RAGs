@@ -15,7 +15,7 @@ Baby Rag History 用 LangGraph 的 `StateGraph` 把 9 个 rung 做成“一张�
 
 ### 1. 当前 rung 是线性流水线，图框架没有带来运行时收益
 
-r0–r4 都是固定顺序的节点序列，没有并行分支、循环、human-in-the-loop、checkpoint 恢复或流式中断。用：
+r0–r8 的计划都是固定顺序的节点序列；r7 CRAG 的一次改写重查、r8 Agentic 的最多 4 步循环都在单个节点函数内部用普通 `if`/`for` 完成，没有图级并行分支、checkpoint 恢复或流式中断。用：
 
 ```python
 for step in RUNGS[rung]:
@@ -32,7 +32,7 @@ for step in RUNGS[rung]:
 - `rag/state.py`：26 行（TypedDict 状态）
 - `rag/pipeline.py`：56 行（入口）
 
-现在合并为 `rag/pipeline.py` 170 行：节点函数、`NODES` 映射、`run_rung` 计划循环，直接看 `RUNGS[rung]` 就知道一题经过哪些步骤；`trajectory` 只记录实际执行的节点。
+现在合并为 `rag/pipeline.py` 一个文件：节点函数、`NODES` 映射、`run_rung` 计划循环，直接看 `RUNGS[rung]` 就知道一题经过哪些步骤；`trajectory` 只记录实际执行的节点。补齐 r5–r8 与 adaptive 后也只需要增加节点函数和计划表条目，执行器不变。
 
 ### 3. 少了依赖和隐式约定
 
@@ -48,18 +48,19 @@ for step in RUNGS[rung]:
 
 以下需求出现时，引入图框架才划算：
 
-- r7 CRAG 需要复杂的分支状态机（多条改写/回退/弃答路径），且状态转换难以用普通 `if` 表达
-- r8 Agentic 需要可观测的多步循环、checkpoint、暂停/恢复或 human-in-the-loop
+- 需要跨节点的复杂分支状态机（多条改写/回退/弃答路径），且状态转换难以用普通 `if` 表达
+- 需要图级 checkpoint、暂停/恢复、人工审批或 human-in-the-loop
 - 多路检索需要 LangGraph 原生并行分支和 state reducer
 - 需要直接导出/可视化计算图或接入 LangGraph 的流式/持久化生态
 
-在这些需求出现前，r7/r8 的局部循环或条件也可以在节点函数内部用 `for`/`if` 完成；保持普通 Python 更直接。
+当前 r7 的一次重查与 r8 的局部循环已在节点函数内部用 `for`/`if` 完成；在这些图级需求出现前，保持普通 Python 更直接。
 
 ## 保留了什么、放弃了什么
 
 保留：
 
 - rung 计划表（`rag/rungs.py`）和共享节点
+- adaptive 规则路由（计划表之前选一行）
 - 统一 `run_rung` 结果结构
 - 统一的 trajectory / usage / latency 记录
 
