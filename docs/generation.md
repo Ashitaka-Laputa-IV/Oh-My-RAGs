@@ -1,13 +1,13 @@
-# 生成层与 LangGraph 状态机（r0–r4）
+# 生成层与计划表流水线（r0–r4）
 
-实现问答生成、上下文拼装、r0–r4 的 LangGraph 状态机与单题 CLI。
+实现问答生成、上下文拼装、r0–r4 的计划表流水线与单题 CLI。
 
 ## 流程
 
 ```text
-问题
+问题 + rung
   ↓
-LangGraph plan → dispatch → 节点循环（retrieve / fuse / rerank / hyde / multi-query）→ generate → finalize
+按 RUNGS[rung] 顺序执行节点（retrieve / fuse / rerank / hyde / multi-query / generate）
   ↓
 build_context(hits, top_k=5, budget=4000)   # 固定 top-5 / 4000 token
   ↓
@@ -35,10 +35,8 @@ answer + citations + kept hits + usage + latency + trajectory
 | `src/ohmyrags/rag/context.py` | `count_tokens`、`build_context`、`extract_citations` |
 | `src/ohmyrags/rag/generate.py` | `build_chat_model`、`invoke_text`、`generate_answer`、`GenerationError` |
 | `src/ohmyrags/rag/rungs.py` | `RUNGS` 计划表、`resolve_rungs` |
-| `src/ohmyrags/rag/state.py` | `RAGState` TypedDict |
 | `src/ohmyrags/rag/services.py` | `RAGServices`：懒加载 dense/BM25/rerank/model，支持注入 fake |
-| `src/ohmyrags/rag/graph.py` | 一张图 + 条件路由 `plan/dispatch/.../finalize` |
-| `src/ohmyrags/rag/pipeline.py` | `run_rung(question, rung)` 统一入口 |
+| `src/ohmyrags/rag/pipeline.py` | 节点函数 + `NODES` 映射 + `run_rung(question, rung)` 计划表执行器 |
 | `scripts/ask.py` | 单题 CLI |
 
 配置（`config.py` / `.env`）：
@@ -70,7 +68,7 @@ uv run python -m scripts.ask "增禄的父亲咸成曾任什么官职？" --rung
 ## 测试与 smoke
 
 - `tests/test_context.py`、`tests/test_generate.py`
-- `tests/test_graph.py`：图编译、r0–r4 节点顺序、HyDE 使用假设答案检索但用原问题 rerank、multi-query 4 路检索、usage 累加
+- `tests/test_pipeline.py`：计划表解析、r0–r4 节点顺序、HyDE 使用假设答案检索但用原问题 rerank、multi-query 4 路检索、usage 累加
 - 真实 smoke：
   - `r0_dense` → 无法回答（dense top-5 未命中 gold evidence chunk）
   - `r2_rerank` → 无法回答（同文档 `:000` 排第 1，但 gold `:001` 未进上下文）

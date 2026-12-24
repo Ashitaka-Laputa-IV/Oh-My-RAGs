@@ -1,13 +1,11 @@
-"""LangGraph 状态机离线测试（fake services / fake model）。"""
+"""r0–r4 计划表流水线离线测试（fake services / fake model）。"""
 
 from __future__ import annotations
 
 import unittest
 from types import SimpleNamespace
-from unittest import mock
 
-from ohmyrags.rag.graph import HYDE_PROMPT, MULTI_QUERY_PROMPT, build_graph, parse_queries
-from ohmyrags.rag.pipeline import PipelineError, run_rung
+from ohmyrags.rag.pipeline import PipelineError, parse_queries, run_rung
 from ohmyrags.rag.rungs import RUNGS, resolve_rungs
 from ohmyrags.rag.services import RAGServices
 
@@ -52,7 +50,7 @@ class FakeModel:
         return message("这是答案 [1]")
 
 
-class GraphTest(unittest.TestCase):
+class PipelineTest(unittest.TestCase):
     def setUp(self) -> None:
         self.dense = FakeDense()
         self.bm25 = FakeBM25()
@@ -71,9 +69,7 @@ class GraphTest(unittest.TestCase):
             rerank_fn=fake_rerank,
         )
 
-    def test_build_graph_and_rung_table(self) -> None:
-        graph = build_graph(self.services)
-        self.assertIsNotNone(graph)
+    def test_rung_table_and_resolve(self) -> None:
         self.assertEqual(list(RUNGS)[:5], ["r0_dense", "r1_hybrid", "r2_rerank", "r3_hyde", "r4_multiquery"])
         self.assertEqual(resolve_rungs("all"), list(RUNGS))
         self.assertEqual(resolve_rungs("r0_dense,r1_hybrid"), ["r0_dense", "r1_hybrid"])
@@ -82,8 +78,7 @@ class GraphTest(unittest.TestCase):
 
     def test_r0_dense(self) -> None:
         result = run_rung("问题", "r0_dense", services=self.services)
-        self.assertEqual([t["node"] for t in result["trajectory"]],
-                         ["plan", "retrieve_dense", "generate", "finalize"])
+        self.assertEqual([t["node"] for t in result["trajectory"]], ["retrieve_dense", "generate"])
         self.assertEqual(self.dense.queries, ["问题"])
         self.assertEqual(result["candidates"][0]["source"], "dense")
         self.assertEqual(result["citations"], ["d1:000"])
@@ -92,7 +87,7 @@ class GraphTest(unittest.TestCase):
     def test_r1_hybrid_uses_rrf(self) -> None:
         result = run_rung("问题", "r1_hybrid", services=self.services)
         nodes = [t["node"] for t in result["trajectory"]]
-        self.assertEqual(nodes, ["plan", "retrieve_hybrid", "fuse_rrf", "generate", "finalize"])
+        self.assertEqual(nodes, ["retrieve_hybrid", "fuse_rrf", "generate"])
         self.assertTrue(all(h["source"] == "rrf" for h in result["candidates"]))
         self.assertEqual(self.dense.queries, ["问题"])
         self.assertEqual(self.bm25.queries, ["问题"])
@@ -100,7 +95,7 @@ class GraphTest(unittest.TestCase):
     def test_r2_rerank_uses_original_question(self) -> None:
         result = run_rung("问题", "r2_rerank", services=self.services)
         nodes = [t["node"] for t in result["trajectory"]]
-        self.assertEqual(nodes, ["plan", "retrieve_hybrid", "fuse_rrf", "rerank", "generate", "finalize"])
+        self.assertEqual(nodes, ["retrieve_hybrid", "fuse_rrf", "rerank", "generate"])
         self.assertEqual(self.rerank_calls[0][0], "问题")
         self.assertEqual(self.rerank_calls[0][2], 5)
         self.assertTrue(all(h["source"] == "rerank" for h in result["candidates"]))
@@ -108,7 +103,7 @@ class GraphTest(unittest.TestCase):
     def test_r3_hyde_retrieves_with_hypothetical_and_reranks_original(self) -> None:
         result = run_rung("问题", "r3_hyde", services=self.services)
         nodes = [t["node"] for t in result["trajectory"]]
-        self.assertEqual(nodes, ["plan", "hyde", "retrieve_hybrid", "fuse_rrf", "rerank", "generate", "finalize"])
+        self.assertEqual(nodes, ["hyde", "retrieve_hybrid", "fuse_rrf", "rerank", "generate"])
         self.assertEqual(self.dense.queries, ["假设的维基段落"])
         self.assertEqual(self.rerank_calls[0][0], "问题")
         self.assertEqual(result["usage"]["llm_calls"], 2)
@@ -116,7 +111,7 @@ class GraphTest(unittest.TestCase):
     def test_r4_multiquery_rewrites_and_retrieves_all_variants(self) -> None:
         result = run_rung("问题", "r4_multiquery", services=self.services)
         nodes = [t["node"] for t in result["trajectory"]]
-        self.assertEqual(nodes, ["plan", "rewrite_multi_query", "retrieve_multi", "fuse_rrf", "rerank", "generate", "finalize"])
+        self.assertEqual(nodes, ["rewrite_multi_query", "retrieve_multi", "fuse_rrf", "rerank", "generate"])
         self.assertEqual(len(self.dense.queries), 4)
         self.assertEqual(self.dense.queries[0], "问题")
         self.assertIn("改写一", self.dense.queries)

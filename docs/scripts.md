@@ -144,7 +144,7 @@ uv run python -m scripts.build_dense_index --rebuild
 
 ## `scripts.ask`
 
-单题问答 CLI：支持 r0–r4，通过 LangGraph 状态机检索 + 生成，要求引用 `[n]`。
+单题问答 CLI：支持 r0–r4，通过计划表流水线检索 + 生成，要求引用 `[n]`。
 
 ```bash
 uv run python -m scripts.ask "增禄的父亲咸成曾任什么官职？" --rung r2_rerank

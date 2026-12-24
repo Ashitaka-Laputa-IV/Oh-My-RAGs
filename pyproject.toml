@@ -16,7 +16,6 @@ dependencies = [
     "langchain-litellm>=0.5",
     "langchain-chroma>=1.1",
     "chromadb>=1.0",
-    "langgraph>=1.2",
     "python-dotenv>=1.0",
 ]
 

@@ -3,19 +3,18 @@
 ## 架构
 
 ```text
-START → plan → dispatch ─┬→ retrieve_dense
-                         ├→ retrieve_hybrid
-                         ├→ retrieve_multi
-                         ├→ fuse_rrf
-                         ├→ rerank
-                         ├→ hyde
-                         ├→ rewrite_multi_query
-                         ├→ generate
-                         └→ finalize → END
+question + rung
+  ↓
+plan = RUNGS[rung]                         # rungs.py：每个 rung 一行节点名列表
+  ↓
+for step in plan:                          # pipeline.py：普通 Python 循环
+    NODES[step](state, services)           # 节点函数直接读写 state dict
+  ↓
+result dict
 ```
 
-- `plan` 只产出 `plan: list[str]` 与 `cursor`；`dispatch` 读 `plan[cursor]` 条件路由；每个节点做完 `cursor+1` 回 `dispatch`
 - **rung 是一行计划表**：`src/ohmyrags/rag/rungs.py`
+- `pipeline.py` 里直接实现节点函数与 `NODES` 映射；线性顺序执行，没有图框架、条件路由节点或 cursor 维护
 - `RAGServices` 懒加载并复用 `DenseIndex` / BM25 / `ChatLiteLLM` / rerank，支持测试注入 fake
 - `pipeline.run_rung(question, rung)` 返回统一结果：
 
@@ -28,7 +27,7 @@ START → plan → dispatch ─┬→ retrieve_dense
   "context": str, "citations": list[str],
   "usage": {"tokens_in", "tokens_out", "llm_calls"},
   "latency_ms": float, "context_tokens": int,
-  "trajectory": [{"node", "detail"}, ...],
+  "trajectory": [{"node", "detail"}, ...],   # 按实际执行节点顺序记录
 }
 ```
 
@@ -51,7 +50,7 @@ START → plan → dispatch ─┬→ retrieve_dense
 | RRF | `rag/fusion.py` | `fuse_rrf(*lists, k=60, top_n=20)` |
 | Rerank | `rag/rerank.py` | `litellm.rerank(jina_ai/BAAI/bge-reranker-v2-m3)` |
 | 生成 | `rag/generate.py` | ChatLiteLLM + 上下文约束 + 引用解析 |
-| 图 | `rag/graph.py` | LangGraph StateGraph |
+| 流水线 | `rag/pipeline.py` | 计划表执行器 + 节点函数（`NODES`） |
 
 ## 关键决策
 
