@@ -52,6 +52,10 @@ result dict
 | 生成 | `rag/generate.py` | ChatLiteLLM + 上下文约束 + 引用解析 |
 | 流水线 | `rag/pipeline.py` | 计划表执行器 + 节点函数（`NODES`） |
 
+## 为什么不用 LangGraph 状态机
+
+详见 [`why-no-langgraph.md`](why-no-langgraph.md)：当前 r0–r4 是线性计划表，普通 Python 循环比 `StateGraph + dispatch + cursor` 更少代码、更易读、少一层依赖；保留 `run_rung` 接口，后续若 r7/r8 真正需要图能力再评估。
+
 ## 关键决策
 
 - **固定 top-5 / 4,000 token**：所有 rung 同一上下文预算

@@ -2,6 +2,8 @@
 
 实现问答生成、上下文拼装、r0–r4 的计划表流水线与单题 CLI。
 
+为何采用普通计划表流水线而不是 Baby Rag History 的 LangGraph 状态机，见 [`why-no-langgraph.md`](why-no-langgraph.md)。
+
 ## 流程
 
 ```text
