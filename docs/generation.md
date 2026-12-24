@@ -1,6 +1,6 @@
 # 生成层（Context + ChatLiteLLM + 单题 CLI）
 
-P1 目标：让 `r0_dense` 第一次端到端回答一个问题：dense top-k → 上下文拼装 → `ChatLiteLLM` 生成 → citations。
+目标：让 `r0_dense` 端到端回答一个问题：dense top-k → 上下文拼装 → `ChatLiteLLM` 生成 → citations。
 
 ## 流程
 
@@ -24,7 +24,7 @@ answer + citations + kept hits + usage + latency
 |---|---|
 | `src/ohmyrags/rag/context.py` | `count_tokens`（tiktoken cl100k_base）、`build_context`、`extract_citations` |
 | `src/ohmyrags/rag/generate.py` | `build_chat_model`、`generate_answer`、`GenerationError` |
-| `src/ohmyrags/rag/pipeline.py` | `run_rung(question, rung="r0_dense")` 统一入口（P3 接 LangGraph） |
+| `src/ohmyrags/rag/pipeline.py` | `run_rung(question, rung="r0_dense")` 统一入口（后续接入 LangGraph） |
 | `scripts/ask.py` | 单题 CLI |
 
 配置（`config.py` / `.env`）：
@@ -60,6 +60,6 @@ uv run python -m scripts.ask "增禄的父亲咸成曾任什么官职？" --rung
 
 ## 限制
 
-- 当前只有 `r0_dense`；r1–r4 在 P3 通过 LangGraph 接入
-- 无 judge / metrics / results 输出（P2）；无 LLM 缓存
+- 当前只有 `r0_dense`；r1–r4 后续通过 LangGraph 接入
+- 暂无 judge / metrics / results 输出；无 LLM 缓存
 - ChatLiteLLM 的 OpenCode Go provider 需要 `x-opencode-session`，已由 `build_chat_model` 统一处理
