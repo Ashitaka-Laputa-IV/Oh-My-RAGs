@@ -144,19 +144,42 @@ uv run python -m scripts.build_dense_index --rebuild
 
 ## `scripts.ask`
 
-单题问答 CLI（当前支持 `r0_dense`）：dense 检索 k=10 → top-5/4000 token 上下文 → ChatLiteLLM 生成，要求引用 `[n]`。
+单题问答 CLI：支持 r0–r4，通过 LangGraph 状态机检索 + 生成，要求引用 `[n]`。
 
 ```bash
-uv run python -m scripts.ask "增禄的父亲咸成曾任什么官职？" --rung r0_dense
+uv run python -m scripts.ask "增禄的父亲咸成曾任什么官职？" --rung r2_rerank
 uv run python -m scripts.ask "增禄的父亲咸成曾任什么官职？" --rung r0_dense --json
 ```
 
 | 参数 | 默认值 | 说明 |
 |---|---|---|
 | `question` | 必填 | 中文问题 |
-| `--rung` | `r0_dense` | 当前只支持 `r0_dense`（后续扩展 r1–r4） |
-| `--json` | 关闭 | 输出完整 JSON（含 hits/context/usage/latency） |
+| `--rung` | `r0_dense` | `r0_dense` / `r1_hybrid` / `r2_rerank` / `r3_hyde` / `r4_multiquery` |
+| `--json` | 关闭 | 输出完整 JSON（含 hits/context/usage/latency/trajectory） |
 
-需要 `.env` 中的 `OPENCODE_GO_API_KEY`（ChatLiteLLM OpenCode Go provider）以及 `SILICONFLOW_API_KEY`（dense query embedding）。详情见 [`generation.md`](generation.md)。
+需要 `.env` 中的 `OPENCODE_GO_API_KEY`（ChatLiteLLM OpenCode Go provider）以及 `SILICONFLOW_API_KEY`（dense query embedding / rerank）。详情见 [`generation.md`](generation.md)。
+
+## `scripts.run_eval`
+
+批量评测 rung × query，输出 `per_query.jsonl`、`summary.json`、`leaderboard.md`。
+
+```bash
+uv run python -m scripts.run_eval \
+  --queries eval/queries/auto50.jsonl \
+  --rungs r0_dense,r1_hybrid,r2_rerank,r3_hyde,r4_multiquery \
+  --workers 2
+```
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `--queries` | `eval/queries/auto50.jsonl` | 题库 JSONL |
+| `--rungs` | `all` | `all` 或逗号分隔的 rung 名（当前 r0–r4） |
+| `--workers` | `2` | 并发数；过高会触发 OpenCode Go 限流 |
+| `--limit` | `0` | 只取前 N 题（smoke） |
+| `--skip-judge` | 关闭 | 跳过 LLM judge，只算检索指标 |
+| `--out` | `results/<run-name>` | 输出目录 |
+| `--run-name` | 自动生成 | 运行名称 |
+
+指标、分母和限制见 [`evaluation.md`](evaluation.md)。
 
 题目字段与使用说明见 [`eval-queries.md`](eval-queries.md)。

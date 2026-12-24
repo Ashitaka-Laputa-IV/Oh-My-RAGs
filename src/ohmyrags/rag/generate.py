@@ -37,21 +37,21 @@ class GenerationError(RuntimeError):
     """生成阶段调用失败。"""
 
 
-def build_chat_model() -> ChatLiteLLM:
+def build_chat_model(*, max_tokens: int = CHAT_MAX_OUTPUT_TOKENS) -> ChatLiteLLM:
     """构造 OpenCode Go 的 ChatLiteLLM 客户端（需 x-opencode-session 路由头）。"""
     model = CHAT_MODEL if "/" in CHAT_MODEL else f"opencode_go/{CHAT_MODEL}"
     session = os.environ.get("OPENCODE_SESSION_ID") or f"ses_{uuid.uuid4().hex}"
     return ChatLiteLLM(
         model=model,
         temperature=0,
-        max_tokens=CHAT_MAX_OUTPUT_TOKENS,
+        max_tokens=max_tokens,
         timeout=CHAT_TIMEOUT_SECONDS,
         max_retries=CHAT_MAX_RETRIES,
         extra_headers={"x-opencode-session": session},
     )
 
 
-def _usage(message, prompt_text: str, answer: str) -> dict:
+def message_usage(message, prompt_text: str, answer: str) -> dict:
     """从回复读取 token 用量；缺失时用 tiktoken 估算。"""
     meta = getattr(message, "usage_metadata", None) or {}
     if meta:
@@ -64,6 +64,17 @@ def _usage(message, prompt_text: str, answer: str) -> dict:
     tokens_in = int(token_usage.get("prompt_tokens", 0) or 0) or count_tokens(prompt_text)
     tokens_out = int(token_usage.get("completion_tokens", 0) or 0) or count_tokens(answer)
     return {"tokens_in": tokens_in, "tokens_out": tokens_out, "llm_calls": 1}
+
+
+def invoke_text(prompt: str, *, model=None):
+    """调用 ChatLiteLLM 返回 AIMessage；异常包装为 GenerationError 并对 key 脱敏。"""
+    llm = model or build_chat_model()
+    try:
+        return llm.invoke(prompt)
+    except Exception as exc:  # noqa: BLE001
+        api_key = os.environ.get("OPENCODE_GO_API_KEY", "") or os.environ.get("OPENCODE_API_KEY", "")
+        text = str(exc).replace(api_key, "***") if api_key else str(exc)
+        raise GenerationError(f"生成失败：{type(exc).__name__}: {text}") from exc
 
 
 def generate_answer(
@@ -90,14 +101,7 @@ def generate_answer(
 
     prompt = GENERATE_PROMPT.format(context=context, question=question)
     started = time.perf_counter()
-    try:
-        llm = model or build_chat_model()
-        message = llm.invoke(prompt)
-    except Exception as exc:  # noqa: BLE001
-        api_key = os.environ.get("OPENCODE_GO_API_KEY", "") or os.environ.get("OPENCODE_API_KEY", "")
-        text = str(exc).replace(api_key, "***") if api_key else str(exc)
-        raise GenerationError(f"生成失败：{type(exc).__name__}: {text}") from exc
-
+    message = invoke_text(prompt, model=model)
     content = getattr(message, "content", "")
     answer = content if isinstance(content, str) else str(content)
     answer = answer.strip()
@@ -106,7 +110,7 @@ def generate_answer(
         "answer": answer or "无法回答",
         "abstained": abstained,
         "citations": [] if abstained else extract_citations(answer, kept),
-        "usage": _usage(message, prompt, answer),
+        "usage": message_usage(message, prompt, answer),
         "latency_ms": round((time.perf_counter() - started) * 1000, 1),
     })
     return result
