@@ -142,4 +142,21 @@ uv run python -m scripts.build_dense_index --rebuild
 
 需要 `.env` 中的 `SILICONFLOW_API_KEY`；详细存储、校验、查询方式见 [`embeddings.md`](embeddings.md)。
 
+## `scripts.ask`
+
+单题问答 CLI（P1 支持 `r0_dense`）：dense 检索 k=10 → top-5/4000 token 上下文 → ChatLiteLLM 生成，要求引用 `[n]`。
+
+```bash
+uv run python -m scripts.ask "增禄的父亲咸成曾任什么官职？" --rung r0_dense
+uv run python -m scripts.ask "增禄的父亲咸成曾任什么官职？" --rung r0_dense --json
+```
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `question` | 必填 | 中文问题 |
+| `--rung` | `r0_dense` | 当前只支持 `r0_dense`（P3 扩展 r1–r4） |
+| `--json` | 关闭 | 输出完整 JSON（含 hits/context/usage/latency） |
+
+需要 `.env` 中的 `OPENCODE_GO_API_KEY`（ChatLiteLLM OpenCode Go provider）以及 `SILICONFLOW_API_KEY`（dense query embedding）。详情见 [`generation.md`](generation.md)。
+
 题目字段与使用说明见 [`eval-queries.md`](eval-queries.md)。
